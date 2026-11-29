@@ -28,6 +28,7 @@
             "fs.glob:~/.codex/sessions::**/*.jsonl.zst",
             "fs.glob:~/.codex/archived_sessions::**/*.jsonl.zst",
             "fs.read:~/.codex/archived_sessions/**",
+            "fs.glob:~/.crunes/cache/gemini::*.jsonl",
             "fs.read:~/.crunes/cache/**",
             "fs.write:~/.crunes/cache/**",
             "fs.read:**",

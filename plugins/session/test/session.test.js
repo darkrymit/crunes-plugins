@@ -164,6 +164,9 @@ describe('session.js (unit + fixture)', () => {
       assert.equal(byId.meta.harness, 'gemini')
       assert.match(formatDigestMarkdown(byId, { format: 'compact' }), /Plan the demo deploy/)
       await assert.rejects(parseSession('fedcba9876543210', { homeDir: tmp }), /pass the full https:\/\/gemini\.google\.com\/app\/<id> URL/)
+
+      const listed = await listSessions({ homeDir: tmp, all: true, harness: 'gemini', noCache: true })
+      assert.deepEqual(listed.map(s => [s.harness, s.id, s.title]), [['gemini', 'abc123', 'Plan the demo deploy']])
     } finally {
       await env.cleanup()
       fs.rmSync(tmp, { recursive: true, force: true })

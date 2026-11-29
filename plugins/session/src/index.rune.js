@@ -26,11 +26,11 @@ function fmtAge(ms) {
 export function args(b) {
   return b
     .option('-h, --help', 'Show help')
-    .command('list', 'List recent sessions across Claude Code, Antigravity, and Codex', c => {
+    .command('list', 'List recent sessions across Claude Code, Antigravity, Codex, and Gemini web chats already fetched with digest <gemini URL> (cached in ~/.crunes/cache/gemini)', c => {
       c.positional('[query]', 'Filter by session id, title, or project')
        .option('-p, --project <name>', 'Filter by project or workspace name')
        .option('-a, --all', 'Show sessions across all projects', false)
-       .option('--harness <name>', 'Filter by harness (claude | agy | codex)')
+       .option('--harness <name>', 'Filter by harness (claude | agy | codex | gemini)')
        .option('--subagents', 'Include child subagent sessions', false)
        .option('-s, --sort <by>', 'Sort by: recent | tokens | duration | size', 'recent')
        .option('-n, --limit <number>', 'Maximum sessions to return', '15')
@@ -40,7 +40,7 @@ export function args(b) {
       c.positional('<query>', 'Search text or /regex/flags')
        .option('-p, --project <name>', 'Filter by project or workspace name')
        .option('-a, --all', 'Search sessions across all projects', false)
-       .option('--harness <name>', 'Filter by harness (claude | agy | codex)')
+       .option('--harness <name>', 'Filter by harness (claude | agy | codex | gemini)')
        .option('--subagents', 'Include child subagent sessions', false)
        .option('-n, --limit <number>', 'Maximum matching hits to return', '20')
     })
@@ -49,19 +49,19 @@ export function args(b) {
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'compact')
        .option('-t, --tail <turns>', 'Only include the last N turns')
        .option('-p, --project <name>', 'Project filter when resolving latest')
-       .option('--harness <name>', 'Harness filter (claude | agy | codex)')
+       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini)')
     })
     .command('read', 'Alias for digest', c => {
       c.positional('[id]', 'Session ID, path, latest, or https://gemini.google.com/app/<id>')
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'compact')
        .option('-t, --tail <turns>', 'Only include the last N turns')
        .option('-p, --project <name>', 'Project filter when resolving latest')
-       .option('--harness <name>', 'Harness filter (claude | agy | codex)')
+       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini)')
     })
     .command('stat', 'Show token, model, tool, and hot-turn usage for a single session', c => {
       c.positional('[id]', 'Session ID, path, latest, or https://gemini.google.com/app/<id>')
        .option('-p, --project <name>', 'Project filter when resolving latest')
-       .option('--harness <name>', 'Harness filter (claude | agy | codex)')
+       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini)')
        .option('--json', 'Include structured usage payload', false)
     })
     .command('inspect', 'Inspect step details and outputs', c => {
@@ -138,7 +138,7 @@ export async function run(parsed) {
     }
 
     const lines = items.map(s => {
-      const hBadge = s.harness === 'claude' ? 'claude' : (s.harness === 'codex' ? 'codex ' : 'agy   ')
+      const hBadge = s.harness === 'claude' ? 'claude' : s.harness === 'codex' ? 'codex ' : s.harness === 'gemini' ? 'gemini' : 'agy   '
       const projBadge = (s.project || 'unknown').padEnd(14).slice(0, 14)
       const ageBadge = fmtAge(s.endedMs || s.mtimeMs).padStart(7)
       const durBadge = fmtDuration(s.durationMs || 0).padStart(6)
@@ -175,7 +175,7 @@ export async function run(parsed) {
       return [section.create('session', { type: 'markdown', content: `No matching transcript lines found.${skipNote}`, hits: [] })]
     }
     const lines = hits.map(h => {
-      const hBadge = h.harness === 'claude' ? 'claude' : (h.harness === 'codex' ? 'codex ' : 'agy   ')
+      const hBadge = h.harness === 'claude' ? 'claude' : h.harness === 'codex' ? 'codex ' : h.harness === 'gemini' ? 'gemini' : 'agy   '
       const loc = h.turnNum ? `U/A#${h.turnNum} step #${h.step}` : `step #${h.step}`
       return `${h.shortId}  ${hBadge}  ${(h.project || 'unknown').padEnd(14).slice(0, 14)}  [${loc} · ${h.kind}]  ${h.snippet}`
     })

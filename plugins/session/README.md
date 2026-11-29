@@ -13,15 +13,16 @@ crunes -p run session stat latest
 crunes -p run session digest latest --format compact --tail 5
 crunes -p run session inspect <id> 1..4
 crunes -p run session digest https://gemini.google.com/app/<id> --tail 3
+crunes -p run session list --harness gemini   # Gemini chats already fetched (cached), no Chrome needed
 ```
 
 ## Gemini web chats
 
-Gemini keeps no local transcript, so `digest`, `stat` and `inspect` given a `gemini.google.com/app/<id>` URL run `scripts/gemini-fetch.mjs` first. It connects to your running Chrome over the DevTools protocol (enable remote debugging and approve Chrome's connection prompt), calls the chat's history RPC from inside a signed-in Gemini tab, and caches the chat as `~/.crunes/cache/gemini/<id>.jsonl`, one `gemini_turn` record per turn. Each run refetches the whole chat. The RPC is undocumented: if Gemini changes it, the fetch fails with an error rather than returning part of the chat. Tool calls and token usage are not recorded; tool activity shows only as text inside model turns.
+Gemini keeps no local transcript, so `digest`, `stat` and `inspect` given a `gemini.google.com/app/<id>` URL run `scripts/gemini-fetch.mjs` first. It connects to your running Chrome over the DevTools protocol (enable remote debugging and approve Chrome's connection prompt), calls the chat's history RPC from inside a signed-in Gemini tab, and caches the chat as `~/.crunes/cache/gemini/<id>.jsonl`, one `gemini_turn` record per turn. Each run refetches the whole chat. `list` and `search` read only these cached copies (as fresh as the last fetch) and never connect to Chrome; a bare cached id also opens with `digest <id>`. Cached chats carry the project name `gemini`, so inside a repository folder use `--harness gemini`, `--all`, or `-p gemini`. The RPC is undocumented: if Gemini changes it, the fetch fails with an error rather than returning part of the chat. Tool calls and token usage are not recorded; tool activity shows only as text inside model turns.
 
 ## Permissions
 
-- **`fs.glob`:** `~/.claude/projects::**/*.jsonl`, `~/.gemini/antigravity{,-cli,-ide}/brain::**/transcript.jsonl` (one grant each), `~/.codex/sessions::**/*.jsonl`, `~/.codex/archived_sessions::**/*.jsonl`
+- **`fs.glob`:** `~/.claude/projects::**/*.jsonl`, `~/.gemini/antigravity{,-cli,-ide}/brain::**/transcript.jsonl` (one grant each), `~/.codex/sessions::**/*.jsonl`, `~/.codex/archived_sessions::**/*.jsonl`, `~/.crunes/cache/gemini::*.jsonl` (cached Gemini web chats)
 - **`fs.read`:** `~/.claude/projects/**`, `~/.gemini/antigravity{,-cli,-ide}/brain/**` (one grant each), `~/.codex/sessions/**`, `~/.codex/archived_sessions/**`, `~/.crunes/cache/**`, `**`
 - **`sqlite.read`:** `~/.gemini/antigravity{,-cli,-ide}/conversations` (token counts some Antigravity apps keep only there; opened read-only, needs `better-sqlite3`), plus `fs.read` on the same folders
 - **Compressed Codex transcripts:** `**/*.jsonl.zst` in both Codex folders

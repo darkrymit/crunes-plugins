@@ -73,7 +73,9 @@ export function createSessionReader({ fs, sqlite } = {}) {
     return {
       claudeDir: opts.claudeDir || path.join(home, '.claude', 'projects'),
       agyDirs: opts.agyDir ? [opts.agyDir] : AGY_APPS.map(app => path.join(home, '.gemini', app, 'brain')),
-      codexDirs: opts.codexDir ? [opts.codexDir] : ['sessions', 'archived_sessions'].map(d => path.join(home, '.codex', d))
+      codexDirs: opts.codexDir ? [opts.codexDir] : ['sessions', 'archived_sessions'].map(d => path.join(home, '.codex', d)),
+      // Gemini web chats have no local transcript; these are the copies scripts/gemini-fetch.mjs cached.
+      geminiDir: opts.geminiDir || path.join(home, '.crunes', 'cache', 'gemini')
     };
   }
 
@@ -1049,7 +1051,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
   }
 
   async function discoverSessionStubs(opts = {}) {
-      const { claudeDir, agyDirs, codexDirs } = defaultDirs(opts);
+      const { claudeDir, agyDirs, codexDirs, geminiDir } = defaultDirs(opts);
     const wantHarness = opts.harness ? opts.harness.toLowerCase() : null;
     const includeSubagents = Boolean(opts.includeSubagents || opts.subagents);
     const stubs = [];
@@ -1138,8 +1140,25 @@ export function createSessionReader({ fs, sqlite } = {}) {
       })
     );
 
-    const [claudeStubs, agyGroups, codexGroups] = await Promise.all([claudePromise, agyPromise, codexPromise]);
-    stubs.push(...claudeStubs);
+    const geminiPromise = (async () => {
+      const local = [];
+      if ((!wantHarness || wantHarness === 'gemini') && (await fs.exists(geminiDir))) {
+        try {
+          const files = await fs.glob('*.jsonl', { cwd: geminiDir });
+          const candidates = files.map(rel => path.join(geminiDir, rel.replace(/\\/g, '/')));
+          const stats = await mapLimit(candidates, statConc, f => safeStat(f));
+          for (let i = 0; i < candidates.length; i++) {
+            const st = stats[i];
+            if (!st || !st.isFile || st.size <= 0) continue;
+            local.push({ id: path.basename(candidates[i], '.jsonl'), harness: 'gemini', path: candidates[i], stat: st, mtimeMs: st.mtimeMs });
+          }
+        } catch (_) {}
+      }
+      return local;
+    })();
+
+    const [claudeStubs, agyGroups, codexGroups, geminiStubs] = await Promise.all([claudePromise, agyPromise, codexPromise, geminiPromise]);
+    stubs.push(...claudeStubs, ...geminiStubs);
     for (const g of agyGroups) stubs.push(...g);
     // Active before archived and plain before compressed: a later copy of a listed session is skipped.
     const seenCodex = new Set();
@@ -1204,6 +1223,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
     let summary;
     if (stub.harness === 'claude') summary = await summarizeClaudeFile(stub.path, stub.stat, { fast });
     else if (stub.harness === 'codex') summary = await summarizeCodexFile(stub.path, stub.stat, { fast });
+    else if (stub.harness === 'gemini') summary = await summarizeGeminiFile(stub.path, stub.stat);
     else summary = await summarizeAgyFile(stub.path, stub.stat, { fast });
 
     if (cacheObj && summary && !fast) {
