@@ -1384,6 +1384,14 @@ export function createSessionReader({ fs, sqlite } = {}) {
       return topStubs[0] ? hydrateStub(topStubs[0]) : null;
     }
 
+    // A bare Gemini chat id (16 hex, no dashes, so never a UUID prefix) opens its cached copy.
+    const geminiId = String(idOrLatest).trim().toLowerCase().replace(/^c_/, '');
+    if (/^[0-9a-f]{16}$/.test(geminiId)) {
+      const cached = path.join(opts.homeDir || '~', '.crunes', 'cache', 'gemini', `${geminiId}.jsonl`);
+      const st = await safeStat(cached);
+      if (st && st.isFile) return summarizeGeminiFile(cached, st);
+    }
+
     const stubs = await discoverSessionStubs({ ...opts, includeSubagents: true });
     if (stubs.length === 0) return null;
 
@@ -2718,7 +2726,10 @@ export function createSessionReader({ fs, sqlite } = {}) {
       : await resolveSession(sessionOrId, opts);
 
     if (!summary) {
-      throw new Error(`session not found: ${sessionOrId || 'latest'}`);
+      const bareGemini = /^(c_)?[0-9a-f]{16}$/i.test(String(sessionOrId || '').trim());
+      throw new Error(`session not found: ${sessionOrId || 'latest'}${bareGemini
+        ? ' (for a Gemini chat not fetched yet, pass the full https://gemini.google.com/app/<id> URL)'
+        : ''}`);
     }
 
     if (summary.harness === 'agy') {

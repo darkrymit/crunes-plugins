@@ -156,6 +156,14 @@ describe('session.js (unit + fixture)', () => {
       assert.match(digest, /Plan the demo deploy[\s\S]*Here is the demo deploy plan[\s\S]*Allow/)
       const inspected = await formatInspectMarkdown(parsed, '1', { format: 'extended' })
       assert.match(inspected, /Here is the demo deploy plan/)
+
+      const cacheDir = path.join(tmp, '.crunes', 'cache', 'gemini')
+      fs.mkdirSync(cacheDir, { recursive: true })
+      fs.copyFileSync(file, path.join(cacheDir, '0123456789abcdef.jsonl'))
+      const byId = await parseSession('0123456789abcdef', { homeDir: tmp })
+      assert.equal(byId.meta.harness, 'gemini')
+      assert.match(formatDigestMarkdown(byId, { format: 'compact' }), /Plan the demo deploy/)
+      await assert.rejects(parseSession('fedcba9876543210', { homeDir: tmp }), /pass the full https:\/\/gemini\.google\.com\/app\/<id> URL/)
     } finally {
       await env.cleanup()
       fs.rmSync(tmp, { recursive: true, force: true })
