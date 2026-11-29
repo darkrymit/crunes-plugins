@@ -125,6 +125,43 @@ describe('session.js (unit + fixture)', () => {
     }
   })
 
+  it('parses a Gemini history RPC page into turns and its next-page cursor', async () => {
+    const { parseHistoryPage, parseChatId } = await import('../scripts/gemini-fetch.mjs')
+    const turn = (rid, user, model, sec) => [['c_abc123', rid], ['c_abc123', 'r_x', 'rc_x'], [[user], 2], [[['rc_' + rid, [model]]]], [sec, 500000000]]
+    const page = (turns, cursor) => `)]}'\n\n999\n${JSON.stringify([['wrb.fr', 'hNvQHb', JSON.stringify([turns, cursor, null, [0], null, 2]), null, null, null, 'generic']])}\n25\n[["e",4,null,null,999]]\n`
+    const { turns, cursor } = parseHistoryPage(page([turn('r_2', 'second ask', 'second reply', 1795896737), turn('r_1', 'first ask', 'first reply', 1795896000)], 'NEXT'))
+    assert.deepEqual(turns.map(t => [t.responseId, t.user, t.model]), [['r_2', 'second ask', 'second reply'], ['r_1', 'first ask', 'first reply']])
+    assert.equal(turns[0].timestamp, new Date(1795896737500).toISOString())
+    assert.equal(cursor, 'NEXT')
+    assert.equal(parseHistoryPage(page([turn('r_0', 'a', 'b', 1)], '')).cursor, null)
+    assert.throws(() => parseHistoryPage(page([[['c_abc123', 'r_9']]], null)), /unexpected turn shape/)
+    assert.equal(parseChatId('https://gemini.google.com/u/1/app/424d3457b65605f3?hl=en'), '424d3457b65605f3')
+    assert.equal(parseChatId('not a chat'), null)
+  })
+
+  it('digests a cached Gemini web chat in turn order', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-gemini-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const file = path.join(tmp, 'abc123.jsonl')
+      fs.writeFileSync(file, [
+        { responseId: 'r_1', timestamp: '2026-11-28T15:00:00.000Z', user: 'Plan the demo deploy', model: 'Here is the demo deploy plan' },
+        { responseId: 'r_2', timestamp: '2026-11-28T15:05:00.000Z', user: 'Allow', model: '' },
+      ].map(t => JSON.stringify({ type: 'gemini_turn', chatId: 'abc123', ...t })).join('\n') + '\n')
+
+      const parsed = await parseSession(file)
+      assert.equal(parsed.meta.harness, 'gemini')
+      assert.equal(parsed.meta.id, 'abc123')
+      const digest = formatDigestMarkdown(parsed, { format: 'compact' })
+      assert.match(digest, /Plan the demo deploy[\s\S]*Here is the demo deploy plan[\s\S]*Allow/)
+      const inspected = await formatInspectMarkdown(parsed, '1', { format: 'extended' })
+      assert.match(inspected, /Here is the demo deploy plan/)
+    } finally {
+      await env.cleanup()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('orders by transcript endedAt even when mtimeMs is reversed and formats fmtTok', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-order-'))
     const env = setupCrunesTest({ cwd: tmp })

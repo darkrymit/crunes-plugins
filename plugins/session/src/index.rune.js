@@ -94,6 +94,17 @@ async function runHostScan(cmd, opts) {
   }
 }
 
+// A Gemini web chat URL has no local transcript: the host script fetches it through Chrome into the cache
+// and its path takes the id's place. Any other id passes through unchanged.
+async function resolveGeminiId(id) {
+  const m = String(id || '').match(/gemini\.google\.com\/(?:u\/\d+\/)?app\/([0-9a-f]+)/i)
+  if (!m) return id
+  const scriptPath = await fs.resolve('@plugin/scripts/gemini-fetch.mjs')
+  const res = await shell.exec(`node "${scriptPath}" ${m[1].toLowerCase()}`, { throw: false })
+  if (res.exitCode !== 0) throw new Error((res.stderr || res.stdout || `gemini-fetch exited ${res.exitCode}`).trim())
+  return JSON.parse(res.stdout).path
+}
+
 export async function run(parsed) {
   const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help || !parsed.$command ? rune.helpSection(parsed.$command) : null)
   if (stop) return stop
@@ -172,7 +183,7 @@ export async function run(parsed) {
   }
 
   if (cmd === 'digest' || cmd === 'read') {
-    const sessionData = await parseSession(parsed.id || 'latest', {
+    const sessionData = await parseSession((await resolveGeminiId(parsed.id)) || 'latest', {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
@@ -183,7 +194,7 @@ export async function run(parsed) {
   }
 
   if (cmd === 'stat') {
-    const sessionData = await parseSession(parsed.id || 'latest', {
+    const sessionData = await parseSession((await resolveGeminiId(parsed.id)) || 'latest', {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
@@ -209,7 +220,7 @@ export async function run(parsed) {
 
   if (cmd === 'inspect' || cmd === 'step') {
     const stepSpec = Array.isArray(parsed.steps) ? parsed.steps.join(',') : String(parsed.steps || '')
-    const sessionData = await parseSession(parsed.id, {
+    const sessionData = await parseSession(await resolveGeminiId(parsed.id), {
       cwd: await fs.resolve('.'),
       harness: parsed.harness,
       keep: keepForInspect(stepSpec),

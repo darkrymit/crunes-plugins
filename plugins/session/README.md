@@ -1,6 +1,6 @@
 # Crunes Plugin: session
 
-Discover, search, inspect, and audit token usage for Claude Code (`~/.claude/projects/`), Antigravity desktop, CLI and IDE (`~/.gemini/antigravity{,-cli,-ide}/brain/`), and Codex (`~/.codex/sessions/`, `~/.codex/archived_sessions/`) session transcripts.
+Discover, search, inspect, and audit token usage for Claude Code (`~/.claude/projects/`), Antigravity desktop, CLI and IDE (`~/.gemini/antigravity{,-cli,-ide}/brain/`), and Codex (`~/.codex/sessions/`, `~/.codex/archived_sessions/`) session transcripts, plus Gemini web chats by URL.
 
 ## Usage
 
@@ -12,7 +12,12 @@ crunes -p run session search "Navigation-Typing-Repair" --all
 crunes -p run session stat latest
 crunes -p run session digest latest --format compact --tail 5
 crunes -p run session inspect <id> 1..4
+crunes -p run session digest https://gemini.google.com/app/<id> --tail 3
 ```
+
+## Gemini web chats
+
+Gemini keeps no local transcript, so `digest`, `stat` and `inspect` given a `gemini.google.com/app/<id>` URL run `scripts/gemini-fetch.mjs` first. It connects to your running Chrome over the DevTools protocol (enable remote debugging and approve Chrome's connection prompt), calls the chat's history RPC from inside a signed-in Gemini tab, and caches the chat as `~/.crunes/cache/gemini/<id>.jsonl`, one `gemini_turn` record per turn. Each run refetches the whole chat. The RPC is undocumented: if Gemini changes it, the fetch fails with an error rather than returning part of the chat. Tool calls and token usage are not recorded; tool activity shows only as text inside model turns.
 
 ## Permissions
 

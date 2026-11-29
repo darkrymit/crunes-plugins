@@ -1007,6 +1007,47 @@ export function createSessionReader({ fs, sqlite } = {}) {
     };
   }
 
+  // Gemini web chats are cached by scripts/gemini-fetch.mjs as one `gemini_turn` record per turn
+  // (chatId, responseId, timestamp, user, model). The web app reports no token usage, cwd or model.
+  async function summarizeGeminiFile(filePath, stat) {
+    let chatId = null;
+    let firstPrompt = null;
+    let startedAt = null;
+    let endedAt = null;
+    for await (const o of readRecords(filePath)) {
+      if (o.type !== 'gemini_turn') continue;
+      if (!chatId && o.chatId) chatId = String(o.chatId);
+      if (!firstPrompt && o.user) firstPrompt = oneLine(o.user, 100);
+      if (o.timestamp && !startedAt) startedAt = o.timestamp;
+      if (o.timestamp) endedAt = o.timestamp;
+    }
+    const id = chatId || path.basename(filePath, '.jsonl');
+    const finalStarted = startedAt || stat.birthtime.toISOString();
+    const finalEnded = endedAt || stat.mtime.toISOString();
+    return {
+      id,
+      shortId: id.slice(0, 8),
+      harness: 'gemini',
+      project: 'gemini',
+      cwd: null,
+      branch: null,
+      model: null,
+      title: firstPrompt || id.slice(0, 8),
+      firstPrompt: firstPrompt || '',
+      isSubagent: false,
+      parentId: null,
+      startedAt: finalStarted,
+      endedAt: finalEnded,
+      endedMs: toMs(finalEnded, stat.mtimeMs),
+      durationMs: Math.max(0, toMs(finalEnded, stat.mtimeMs) - toMs(finalStarted, stat.birthtimeMs)),
+      usage: finalizeUsage(emptyUsage()),
+      usageFromRecords: false,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      path: filePath
+    };
+  }
+
   async function discoverSessionStubs(opts = {}) {
       const { claudeDir, agyDirs, codexDirs } = defaultDirs(opts);
     const wantHarness = opts.harness ? opts.harness.toLowerCase() : null;
@@ -1328,6 +1369,9 @@ export function createSessionReader({ fs, sqlite } = {}) {
         }
         if (parsed.type === 'session_meta' || parsed.type === 'turn_context' || parsed.type === 'event_msg' || parsed.type === 'response_item') {
           return summarizeCodexFile(idOrLatest, st);
+        }
+        if (parsed.type === 'gemini_turn') {
+          return summarizeGeminiFile(idOrLatest, st);
         }
         return summarizeClaudeFile(idOrLatest, st);
       }
@@ -2607,6 +2651,67 @@ export function createSessionReader({ fs, sqlite } = {}) {
     return finalizeParsedSession(meta, steps, sessionSummary);
   }
 
+  // Shortcut: bridge commands and Run Command banners stay as text inside model turns; upgrade: digest needs
+  // tool lines for Gemini chats → parse them from the hNvQHb payload in scripts/gemini-fetch.mjs.
+  async function parseGeminiTranscript(sessionSummary, keep) {
+    const meta = {
+      id: sessionSummary.id,
+      shortId: sessionSummary.shortId,
+      harness: 'gemini',
+      project: sessionSummary.project,
+      cwd: null,
+      branch: null,
+      title: sessionSummary.title,
+      startedAt: sessionSummary.startedAt,
+      endedAt: sessionSummary.endedAt,
+      stepCount: 0,
+      durationMs: sessionSummary.durationMs || 0,
+      models: [],
+      usage: emptyUsage(),
+      modelUsage: {},
+      toolCounts: {},
+      thinkingTurns: 0,
+      anchors: [],
+      compactions: [],
+      skills: [],
+      mutations: [],
+      errors: [],
+      hookBlocks: [],
+      loops: []
+    };
+
+    const steps = [];
+    let stepCounter = 0;
+    for await (const e of readRecords(sessionSummary.path)) {
+      if (e.type !== 'gemini_turn') continue;
+      const ts = e.timestamp || null;
+      steps.push({
+        index: stepCounter++,
+        kind: 'user',
+        timestamp: ts,
+        text: String(e.user || ''),
+        rawContent: String(e.user || ''),
+        tools: [],
+        truncated: false
+      });
+      slimStep(steps[steps.length - 1], keep);
+      steps.push({
+        index: stepCounter++,
+        kind: 'assistant',
+        timestamp: ts,
+        endTimestamp: ts,
+        text: String(e.model || ''),
+        thinking: '',
+        usage: emptyUsage(),
+        tools: [],
+        truncated: false
+      });
+    }
+
+    meta.stepCount = steps.length;
+    return finalizeParsedSession(meta, steps, sessionSummary);
+  }
+
   async function parseSession(sessionOrId, opts = {}) {
       const summary = typeof sessionOrId === 'object' && sessionOrId !== null && sessionOrId.path
       ? sessionOrId
@@ -2621,6 +2726,9 @@ export function createSessionReader({ fs, sqlite } = {}) {
     }
     if (summary.harness === 'codex') {
       return parseCodexTranscript(summary, opts.keep);
+    }
+    if (summary.harness === 'gemini') {
+      return parseGeminiTranscript(summary, opts.keep);
     }
     return parseClaudeTranscript(summary, opts.keep);
   }
