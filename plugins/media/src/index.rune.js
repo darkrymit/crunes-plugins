@@ -7,6 +7,8 @@ import {
   pickFrameTimes,
   resolveProfile,
   stamp,
+  summarizeSegments,
+  formatOverview,
 } from './media.js'
 
 const FRAME_WIDTH_PX = 720
@@ -327,6 +329,10 @@ export async function run(parsed) {
     const timeline = buildTimeline(transcript.segments || [], times)
     await fs.write(joinPath(parsed.out, 'timeline.md'), timeline)
 
+    const summary = summarizeSegments(transcript.segments || [])
+    const overview = formatOverview(meta, summary)
+    await fs.write(joinPath(parsed.out, 'overview.md'), overview)
+
     if (parsed.pack) {
       await archive.zip(parsed.out, parsed.pack)
     }
@@ -334,8 +340,9 @@ export async function run(parsed) {
     return [
       section.create('media:prep', {
         type: 'markdown',
-        content: `Prepared ${parsed.out} (${times.length} frames, ${stamp(durationS)})`,
+        content: `Prepared ${parsed.out} (${times.length} frames, ${stamp(durationS)})\n\n${overview}`,
         meta,
+        overview: summary,
       }),
     ]
   }

@@ -13,6 +13,8 @@ import {
   pickFrameTimes,
   resolveProfile,
   stamp,
+  summarizeSegments,
+  formatOverview,
 } from '../src/media.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -68,6 +70,23 @@ describe('media.js (pure unit)', () => {
       }).length,
       2
     )
+  })
+
+  it('extracts keywords and TextRank summary sentences deterministically', () => {
+    const segments = [
+      { start: 0, end: 5, text: 'Claude Code skills can make your compiler run faster.' },
+      { start: 5, end: 10, text: 'Differential testing compares the compiler against normal runtime output.' },
+      { start: 10, end: 15, text: 'Mutation testing plants known bugs into the compiler to verify test coverage.' },
+      { start: 15, end: 20, text: 'Remember to subscribe for more updates.' },
+      { start: 20, end: 25, text: 'Compiler tests and differential fuzzing caught eleven bugs in production.' },
+    ]
+    const summary = summarizeSegments(segments, { maxSentences: 2, maxKeywords: 4 })
+    assert.equal(summary.sentences.length, 2)
+    assert.equal(summary.keywords[0].word, 'compiler')
+    const md = formatOverview({ title: 'Test Video', duration: 25 }, summary)
+    assert.match(md, /# Test Video/)
+    assert.match(md, /\*\*Keywords:\*\* compiler \(4\)/)
+    assert.match(md, /## Summary/)
   })
 })
 

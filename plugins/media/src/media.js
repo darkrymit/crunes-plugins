@@ -194,3 +194,124 @@ export function flattenEntries(dump) {
   }
   return rows
 }
+
+const STOPWORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'but', 'if', 'then', 'else', 'when', 'where', 'while', 'for', 'to', 'of', 'in', 'on',
+  'at', 'by', 'from', 'with', 'as', 'into', 'like', 'through', 'after', 'over', 'between', 'out', 'against', 'during',
+  'without', 'before', 'under', 'around', 'among', 'is', 'am', 'are', 'was', 'were', 'be', 'been', 'being', 'have',
+  'has', 'had', 'do', 'does', 'did', 'will', 'would', 'shall', 'should', 'may', 'might', 'must', 'can', 'could', 'i',
+  'you', 'he', 'she', 'it', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'his', 'its', 'our', 'their',
+  'this', 'that', 'these', 'those', 'what', 'which', 'who', 'whom', 'whose', 'why', 'how', 'all', 'any', 'both', 'each',
+  'few', 'more', 'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same', 'so', 'than', 'too',
+  'very', 'just', 'now', 'here', 'there', 'also', 'even', 'still', 'get', 'got', 'go', 'going', 'make', 'made', 'one',
+  'two', 'three', 'four', 'five', 'about', 'up', 'down', 'off', 'really', 'actually', 'basically', 'thing', 'things',
+  'way', 'see', 'know', 'think', 'want', 'need', 'say', 'said', 'says', 'tell', 'told', 'look', 'looks', 'use', 'used',
+  'using', 'well', 'right', 'okay', 'ok', 'yeah', 'yes', 'let', 'lets', 'ive', 'youre', 'thats', 'dont', 'doesnt',
+  'didnt', 'cant', 'wont', 'theres', 'theyre', 'were', 'im', 'ill', 'youll', 'itll',
+])
+
+function tokenize(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_+#.-]+/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !STOPWORDS.has(w) && !/^\d+$/.test(w))
+}
+
+function splitIntoSentences(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!clean) return []
+  const punctuated = clean
+    .split(/(?<=[.!?])\s+/)
+    .map(s => s.trim())
+    .filter(s => s.length >= 20)
+  if (punctuated.length >= 4) return punctuated
+  const words = clean.split(/\s+/).filter(Boolean)
+  const chunks = []
+  for (let i = 0; i < words.length; i += 18) {
+    chunks.push(words.slice(i, i + 18).join(' '))
+  }
+  return chunks
+}
+
+/**
+ * Extract top keywords and TextRank sentences from transcript segments with zero LLM calls.
+ */
+export function summarizeSegments(segments, { maxSentences = 4, maxKeywords = 8 } = {}) {
+  const fullText = (segments || [])
+    .map(s => String(s?.text || '').trim())
+    .filter(Boolean)
+    .join(' ')
+  if (!fullText) return { keywords: [], sentences: [] }
+
+  const counts = new Map()
+  for (const w of tokenize(fullText)) {
+    counts.set(w, (counts.get(w) || 0) + 1)
+  }
+  const keywords = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, maxKeywords)
+    .map(([word, count]) => ({ word, count }))
+
+  const sentences = splitIntoSentences(fullText)
+  const n = sentences.length
+  if (n <= maxSentences) return { keywords, sentences }
+
+  const toks = sentences.map(s => new Set(tokenize(s)))
+  const sim = Array.from({ length: n }, () => new Float64Array(n))
+  const deg = new Float64Array(n)
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      let inter = 0
+      for (const w of toks[i]) if (toks[j].has(w)) inter++
+      const denom = Math.log(toks[i].size + 1) + Math.log(toks[j].size + 1)
+      const weight = denom > 0 ? inter / denom : 0
+      sim[i][j] = sim[j][i] = weight
+      deg[i] += weight
+      deg[j] += weight
+    }
+  }
+
+  let scores = new Float64Array(n).fill(1 / n)
+  const damping = 0.85
+  for (let iter = 0; iter < 20; iter++) {
+    const next = new Float64Array(n)
+    for (let i = 0; i < n; i++) {
+      let sum = 0
+      for (let j = 0; j < n; j++) {
+        if (i !== j && deg[j] > 0) sum += (sim[j][i] / deg[j]) * scores[j]
+      }
+      next[i] = (1 - damping) / n + damping * sum
+    }
+    scores = next
+  }
+
+  const picked = Array.from(scores, (score, idx) => ({ score, idx }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxSentences)
+    .sort((a, b) => a.idx - b.idx)
+    .map(x => sentences[x.idx])
+
+  return { keywords, sentences: picked }
+}
+
+export function formatOverview(meta = {}, summary = { keywords: [], sentences: [] }) {
+  const lines = []
+  if (meta.title) lines.push(`# ${meta.title}`)
+  else lines.push('# Media Overview')
+  const facts = []
+  if (meta.uploader) facts.push(`Creator: ${meta.uploader}`)
+  if (typeof meta.duration === 'number') facts.push(`Duration: ${stamp(meta.duration)}`)
+  if (meta.webpage_url) facts.push(`URL: ${meta.webpage_url}`)
+  if (facts.length > 0) lines.push('', facts.join(' · '))
+  if (summary.keywords?.length > 0) {
+    lines.push('', `**Keywords:** ${summary.keywords.map(k => `${k.word} (${k.count})`).join(', ')}`)
+  }
+  lines.push('', '## Summary')
+  if (summary.sentences?.length > 0) {
+    for (const s of summary.sentences) lines.push(`- ${s}`)
+  } else {
+    lines.push('- (no speech segments)')
+  }
+  return `${lines.join('\n')}\n`
+}
