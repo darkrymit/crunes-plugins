@@ -9,8 +9,11 @@
         "permissions": {
           "allow": [
             "fs.read:**",
+            "fs.read:~/**",
             "fs.write:**",
+            "fs.write:~/**",
             "fs.glob:**::*",
+            "fs.glob:~/**::*",
             "shell.run:git *",
             "shell.run:yt-dlp *",
             "shell.run:uvx *",

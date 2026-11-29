@@ -33,7 +33,7 @@ async function runCmd(cmd, args, opts = {}) {
     prefix = await getYtDlpPrefix()
     if (!prefix) throw new Error('yt-dlp not found on PATH or via uvx. Install yt-dlp or uv.')
   }
-  const res = await shell.exec(`${prefix} ${args.map(q).join(' ')}`, { cwd: opts.cwd, throw: false })
+  const res = await shell.exec(`${prefix} ${args.map(q).join(' ')}`, { cwd: opts.cwd, throw: false, timeout: 180000 })
   if (res.exitCode !== 0) {
     throw new Error(`${cmd} exited ${res.exitCode}: ${(res.stderr || res.stdout || '').trim()}`)
   }

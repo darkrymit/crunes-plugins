@@ -44,7 +44,7 @@ async function runYtDlp(args) {
     throw new Error('yt-dlp not found on PATH or via uvx. Install yt-dlp or uv.')
   }
   const cmd = `${prefix} ${args.map(q).join(' ')}`
-  const res = await shell.exec(cmd, { throw: false })
+  const res = await shell.exec(cmd, { throw: false, timeout: 180000 })
   if (res.exitCode !== 0) {
     throw new Error(`${prefix} exited with code ${res.exitCode}: ${(res.stderr || res.stdout || '').trim()}`)
   }
@@ -231,6 +231,12 @@ export async function run(parsed) {
 
     await fs.mkdir(parsed.out)
     const videoTarget = joinPath(parsed.out, 'source.mp4')
+    const findMedia = async () => {
+      if (await fs.exists(videoTarget)) return videoTarget
+      const found = (await fs.glob('source.*', { cwd: parsed.out })).filter(f => !/\.(json|vtt|part|ytdl)$/i.test(f))
+      return found.length > 0 ? joinPath(parsed.out, found[0]) : null
+    }
+    let mediaTarget = await findMedia()
     let meta = { source: parsed.source, is_url: isUrl, created_at: new Date().toISOString() }
 
     if (isUrl) {
@@ -247,7 +253,7 @@ export async function run(parsed) {
         }
       } catch (_) {}
 
-      if (!(await fs.exists(videoTarget))) {
+      if (!mediaTarget) {
         await runYtDlp([
           '--no-playlist',
           '--no-warnings',
@@ -260,6 +266,7 @@ export async function run(parsed) {
           joinPath(parsed.out, 'source.%(ext)s'),
           parsed.source,
         ])
+        mediaTarget = (await findMedia()) || videoTarget
       }
 
       if (parsed.subtitles || cmd === 'prep') {
@@ -299,18 +306,21 @@ export async function run(parsed) {
       }
     }
     if (!transcript) {
-      transcript = await transcribeWithWhisper(videoTarget, 'medium')
+      transcript = await transcribeWithWhisper(mediaTarget, 'medium')
     }
 
     const durationS = transcript.duration_s || meta.duration || 0
-    const times = pickFrameTimes(transcript.segments || [], durationS, {
-      fillerInterval: parseFloat(parsed.filler) || 5.0,
-      maxFrames: parseInt(parsed['max-frames'] ?? parsed.maxFrames, 10) || 60,
-    })
+    const isVideo = /\.(mp4|mkv|webm|mov|avi)$/i.test(mediaTarget)
+    const times = isVideo
+      ? pickFrameTimes(transcript.segments || [], durationS, {
+          fillerInterval: parseFloat(parsed.filler) || 5.0,
+          maxFrames: parseInt(parsed['max-frames'] ?? parsed.maxFrames, 10) || 60,
+        })
+      : []
 
-    if (!(parsed['skip-frames'] || parsed.skipFrames)) {
+    if (isVideo && !(parsed['skip-frames'] || parsed.skipFrames)) {
       for (const t of times) {
-        await extractSingleFrame(videoTarget, parsed.out, t.at)
+        await extractSingleFrame(mediaTarget, parsed.out, t.at)
       }
     }
 
