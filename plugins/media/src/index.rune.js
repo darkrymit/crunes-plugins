@@ -1,11 +1,14 @@
 import { archive, fs, os, rune, section, shell } from '@utils'
 import {
+  buildGalleryTimeline,
   buildTimeline,
+  extractGalleryMeta,
   flattenEntries,
   frameName,
   parseVtt,
   pickFrameTimes,
   resolveProfile,
+  slideName,
   stamp,
   summarizeSegments,
   formatOverview,
@@ -13,6 +16,7 @@ import {
 
 const FRAME_WIDTH_PX = 720
 const STANDARD_STREAM_FORMAT = 'bv*[height<=720]+ba/b[height<=720]/b'
+const IMAGE_FILE_RE = /\.(jpe?g|png|webp|gif|bmp|avif)$/i
 
 function q(arg) {
   const s = String(arg)
@@ -44,6 +48,26 @@ async function runYtDlp(args) {
   const prefix = await getYtDlpPrefix()
   if (!prefix) {
     throw new Error('yt-dlp not found on PATH or via uvx. Install yt-dlp or uv.')
+  }
+  const cmd = `${prefix} ${args.map(q).join(' ')}`
+  const res = await shell.exec(cmd, { throw: false, timeout: 180000 })
+  if (res.exitCode !== 0) {
+    throw new Error(`${prefix} exited with code ${res.exitCode}: ${(res.stderr || res.stdout || '').trim()}`)
+  }
+  return res.stdout
+}
+
+async function getGalleryDlPrefix() {
+  if (await hasBin('gallery-dl')) return 'gallery-dl'
+  if (await hasBin('uvx')) return 'uvx gallery-dl'
+  if (await hasBin('uv')) return 'uv run gallery-dl'
+  return null
+}
+
+async function runGalleryDl(args) {
+  const prefix = await getGalleryDlPrefix()
+  if (!prefix) {
+    throw new Error('gallery-dl not found on PATH or via uvx. Install gallery-dl or uv.')
   }
   const cmd = `${prefix} ${args.map(q).join(' ')}`
   const res = await shell.exec(cmd, { throw: false, timeout: 180000 })
@@ -105,6 +129,33 @@ async function transcribeWithWhisper(videoPath, model = 'medium') {
   return JSON.parse(res.stdout)
 }
 
+async function resolveScript(relPath) {
+  try {
+    if (await fs.exists(`@plugin/${relPath}`)) {
+      return await fs.resolve(`@plugin/${relPath}`)
+    }
+  } catch (_) {}
+  const local = `.crunes/runes/media/${relPath}`
+  if (await fs.exists(local)) return await fs.resolve(local)
+  throw new Error(`Script not found: ${relPath}`)
+}
+
+async function ocrSlides(framesDir) {
+  const scriptPath = await resolveScript('scripts/ocr.py')
+  const prefix = (await hasBin('uv'))
+    ? 'uv run --with rapidocr-onnxruntime --with pillow python -X utf8 -I'
+    : 'python -X utf8 -I'
+  const res = await shell.exec(`${prefix} ${q(scriptPath)} ${q(framesDir)}`, {
+    env: { HF_HUB_DISABLE_SYMLINKS_WARNING: '1' },
+    throw: false,
+    timeout: 600000,
+  })
+  if (res.exitCode !== 0) {
+    throw new Error(`ocr exited with code ${res.exitCode}: ${(res.stderr || res.stdout || '').trim()}`)
+  }
+  return JSON.parse(res.stdout)
+}
+
 export function args(b) {
   return b
     .option('-h, --help', 'Show help')
@@ -127,6 +178,7 @@ export function args(b) {
        .option('--filler <seconds>', 'Filler frame interval in seconds', '5.0')
        .option('--whisper', 'Force faster-whisper transcription even when subtitles exist', false)
        .option('--skip-frames', 'Skip ffmpeg frame extraction', false)
+       .option('--skip-ocr', 'Skip OCR text detection on gallery slides', false)
        .option('--pack <file>', 'Package output into a .mcf zip archive')
        .option('--format <fmt>', 'Stream format selector for yt-dlp', STANDARD_STREAM_FORMAT)
        .option('--dry-run', 'Show planned actions without downloading or extracting', false)
@@ -234,45 +286,98 @@ export async function run(parsed) {
 
     await fs.mkdir(parsed.out)
     const videoTarget = joinPath(parsed.out, 'source.mp4')
+    const slidesDir = joinPath(parsed.out, 'slides')
     const findMedia = async () => {
       if (await fs.exists(videoTarget)) return videoTarget
       const found = (await fs.glob('source.*', { cwd: parsed.out })).filter(f => !/\.(json|vtt|part|ytdl)$/i.test(f))
       return found.length > 0 ? joinPath(parsed.out, found[0]) : null
     }
+    const findSlides = async () => {
+      if (!(await fs.exists(slidesDir))) return []
+      const found = await fs.glob('*', { cwd: slidesDir })
+      return found.filter(f => IMAGE_FILE_RE.test(f)).sort()
+    }
     let mediaTarget = await findMedia()
+    let slides = await findSlides()
     let meta = { source: parsed.source, is_url: isUrl, created_at: new Date().toISOString() }
 
-    if (isUrl) {
-      try {
-        const infoStdout = await runYtDlp(['--no-playlist', '--no-warnings', '--skip-download', '--dump-single-json', parsed.source])
-        const rawInfo = JSON.parse(infoStdout)
-        meta = {
-          ...meta,
-          id: rawInfo.id || null,
-          title: rawInfo.title || null,
-          uploader: rawInfo.uploader || rawInfo.channel || null,
-          duration: rawInfo.duration || null,
-          webpage_url: rawInfo.webpage_url || parsed.source,
-        }
-      } catch (_) {}
+    const downloadGallery = async () => {
+      await fs.mkdir(slidesDir)
+      await runGalleryDl([
+        '--quiet',
+        '--no-part',
+        '--write-info-json',
+        '-D',
+        slidesDir,
+        '-f',
+        '{num:>03}.{extension}',
+        parsed.source,
+      ])
+      slides = await findSlides()
+      if (slides.length === 0) {
+        throw new Error(`gallery-dl downloaded no images from ${parsed.source}`)
+      }
+      const infoPath = joinPath(slidesDir, 'info.json')
+      if (await fs.exists(infoPath)) {
+        try {
+          const rawGalleryInfo = JSON.parse(await fs.read(infoPath))
+          meta = { ...meta, ...extractGalleryMeta(rawGalleryInfo, parsed.source) }
+        } catch (_) {}
+      }
+      meta = {
+        ...meta,
+        media_type: 'gallery',
+        slide_count: slides.length,
+        webpage_url: meta.webpage_url || parsed.source,
+      }
+    }
 
-      if (!mediaTarget) {
-        await runYtDlp([
-          '--no-playlist',
-          '--no-warnings',
-          '--quiet',
-          '-f',
-          parsed.format || STANDARD_STREAM_FORMAT,
-          '--merge-output-format',
-          'mp4',
-          '-o',
-          joinPath(parsed.out, 'source.%(ext)s'),
-          parsed.source,
-        ])
-        mediaTarget = (await findMedia()) || videoTarget
+    if (isUrl) {
+      const isPhotoRoute = /^https?:\/\/([^/]+\.)?tiktok\.com\/.*\/photo\//i.test(parsed.source)
+      if (!isPhotoRoute) {
+        try {
+          const infoStdout = await runYtDlp(['--no-playlist', '--no-warnings', '--skip-download', '--dump-single-json', parsed.source])
+          const rawInfo = JSON.parse(infoStdout)
+          meta = {
+            ...meta,
+            id: rawInfo.id || null,
+            title: rawInfo.title || null,
+            uploader: rawInfo.uploader || rawInfo.channel || null,
+            duration: rawInfo.duration || null,
+            webpage_url: rawInfo.webpage_url || parsed.source,
+          }
+        } catch (_) {}
       }
 
-      if (parsed.subtitles || cmd === 'prep') {
+      if (!mediaTarget && slides.length === 0) {
+        if (isPhotoRoute) {
+          await downloadGallery()
+        } else {
+          try {
+            await runYtDlp([
+              '--no-playlist',
+              '--no-warnings',
+              '--quiet',
+              '-f',
+              parsed.format || STANDARD_STREAM_FORMAT,
+              '--merge-output-format',
+              'mp4',
+              '-o',
+              joinPath(parsed.out, 'source.%(ext)s'),
+              parsed.source,
+            ])
+            mediaTarget = (await findMedia()) || videoTarget
+          } catch (ytErr) {
+            if (/Unsupported URL|No video formats/i.test(ytErr.message)) {
+              await downloadGallery()
+            } else {
+              throw ytErr
+            }
+          }
+        }
+      }
+
+      if (slides.length === 0 && (parsed.subtitles || cmd === 'prep')) {
         try {
           await runYtDlp([
             '--no-playlist',
@@ -298,7 +403,53 @@ export async function run(parsed) {
 
     await fs.write(joinPath(parsed.out, 'meta.json'), JSON.stringify(meta, null, 2))
     if (cmd === 'download') {
-      return [section.create('media:download', { type: 'markdown', content: `Downloaded media to ${parsed.out}`, meta })]
+      const msg =
+        slides.length > 0
+          ? `Downloaded gallery (${slides.length} slides) to ${parsed.out}`
+          : `Downloaded media to ${parsed.out}`
+      return [section.create('media:download', { type: 'markdown', content: msg, meta })]
+    }
+
+    if (slides.length > 0) {
+      const framesDir = joinPath(parsed.out, 'frames')
+      await fs.mkdir(framesDir)
+      const frameNames = []
+      for (let i = 0; i < slides.length; i++) {
+        const ext = slides[i].split('.').pop() || 'jpg'
+        const targetName = slideName(i + 1, ext)
+        await fs.copy(joinPath(slidesDir, slides[i]), joinPath(framesDir, targetName))
+        frameNames.push(targetName)
+      }
+
+      let ocrByFile = new Map()
+      if (!(parsed['skip-ocr'] || parsed.skipOcr)) {
+        const ocrOut = await ocrSlides(framesDir)
+        for (const item of ocrOut.slides || []) {
+          ocrByFile.set(item.file, item.text || '')
+        }
+      }
+
+      const slideEntries = frameNames.map(file => ({ file, text: ocrByFile.get(file) || '' }))
+      const timeline = buildGalleryTimeline(slideEntries)
+      await fs.write(joinPath(parsed.out, 'timeline.md'), timeline)
+
+      const textSegments = slideEntries.filter(s => s.text.trim()).map(s => ({ text: s.text }))
+      const summary = summarizeSegments(textSegments)
+      const overview = formatOverview(meta, summary)
+      await fs.write(joinPath(parsed.out, 'overview.md'), overview)
+
+      if (parsed.pack) {
+        await archive.zip(parsed.out, parsed.pack)
+      }
+
+      return [
+        section.create('media:prep', {
+          type: 'markdown',
+          content: `Prepared ${parsed.out} (${slideEntries.length} slides)\n\n${overview}`,
+          meta,
+          overview: summary,
+        }),
+      ]
     }
 
     let transcript = null

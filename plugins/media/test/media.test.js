@@ -6,12 +6,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  buildGalleryTimeline,
   buildTimeline,
+  extractGalleryMeta,
   flattenEntries,
   frameName,
   parseVtt,
   pickFrameTimes,
   resolveProfile,
+  slideName,
   stamp,
   summarizeSegments,
   formatOverview,
@@ -87,6 +90,38 @@ describe('media.js (pure unit)', () => {
     assert.match(md, /# Test Video/)
     assert.match(md, /\*\*Keywords:\*\* compiler \(4\)/)
     assert.match(md, /## Summary/)
+  })
+
+  it('formats gallery slide names, metadata, timelines, and overviews', () => {
+    assert.equal(slideName(1, 'JPEG'), 'slide-01.jpeg')
+    assert.equal(slideName(13, '.jpg'), 'slide-13.jpg')
+
+    const gMeta = extractGalleryMeta(
+      {
+        id: 7706105451372416289,
+        desc: 'What single line in CLAUDE.md helped most?\n#claude',
+        author: { nickname: 'dide', uniqueId: 'dide89355' },
+      },
+      'https://vt.tiktok.com/ZSsbEWJx1/'
+    )
+    assert.equal(gMeta.uploader, 'dide')
+    assert.equal(gMeta.title, 'What single line in CLAUDE.md helped most?')
+    assert.equal(gMeta.webpage_url, 'https://vt.tiktok.com/ZSsbEWJx1/')
+
+    const timeline = buildGalleryTimeline([
+      { file: 'slide-01.jpg', text: 'Read all files in one pass.' },
+      { file: 'slide-02.jpg', text: '' },
+    ])
+    assert.match(timeline, /\[slide 01\/02\] → frames\/slide-01\.jpg\nRead all files in one pass\./)
+    assert.match(timeline, /\[slide 02\/02\] → frames\/slide-02\.jpg\n\(no text detected\)/)
+
+    const overview = formatOverview(
+      { ...gMeta, media_type: 'gallery', slide_count: 2 },
+      { keywords: [], sentences: [] }
+    )
+    assert.match(overview, /Slides: 2/)
+    assert.match(overview, /\*\*Caption:\*\*/)
+    assert.match(overview, /- \(no text detected\)/)
   })
 })
 

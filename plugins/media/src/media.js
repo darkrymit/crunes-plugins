@@ -10,6 +10,48 @@ export function frameName(seconds) {
   return `t${s.toFixed(1).padStart(6, '0')}.jpg`
 }
 
+export function slideName(index, ext = 'jpg') {
+  const n = Math.max(1, Number(index) || 1)
+  const cleanExt = String(ext || 'jpg').replace(/^\./, '').toLowerCase() || 'jpg'
+  return `slide-${String(n).padStart(2, '0')}.${cleanExt}`
+}
+
+export function extractGalleryMeta(info = {}, fallbackUrl = '') {
+  const author = info.author && typeof info.author === 'object' ? info.author : {}
+  const desc = info.desc || info.description || info.content || null
+  const rawTitle = info.title || (desc ? String(desc).split('\n')[0].slice(0, 120) : null)
+  const uploader =
+    info.uploader ||
+    author.nickname ||
+    author.uniqueId ||
+    info.username ||
+    info.user?.username ||
+    info.channel ||
+    null
+  return {
+    id: info.id ? String(info.id) : null,
+    title: rawTitle || null,
+    description: desc || null,
+    uploader,
+    duration: null,
+    webpage_url: info.webpage_url || info.url || fallbackUrl || null,
+  }
+}
+
+export function buildGalleryTimeline(slides = []) {
+  if (!slides.length) return '(no slides)\n'
+  const total = slides.length
+  return (
+    slides
+      .map((s, i) => {
+        const header = `[slide ${String(i + 1).padStart(2, '0')}/${String(total).padStart(2, '0')}] → frames/${s.file}`
+        const body = s.text && s.text.trim() ? s.text.trim() : '(no text detected)'
+        return `${header}\n${body}`
+      })
+      .join('\n\n') + '\n'
+  )
+}
+
 export function parseTimestamp(str) {
   const clean = str.trim().replace(',', '.')
   const parts = clean.split(':').map(Number)
@@ -301,9 +343,13 @@ export function formatOverview(meta = {}, summary = { keywords: [], sentences: [
   else lines.push('# Media Overview')
   const facts = []
   if (meta.uploader) facts.push(`Creator: ${meta.uploader}`)
-  if (typeof meta.duration === 'number') facts.push(`Duration: ${stamp(meta.duration)}`)
+  if (typeof meta.slide_count === 'number') facts.push(`Slides: ${meta.slide_count}`)
+  else if (typeof meta.duration === 'number') facts.push(`Duration: ${stamp(meta.duration)}`)
   if (meta.webpage_url) facts.push(`URL: ${meta.webpage_url}`)
   if (facts.length > 0) lines.push('', facts.join(' · '))
+  if (meta.description && meta.description !== meta.title) {
+    lines.push('', `**Caption:** ${meta.description}`)
+  }
   if (summary.keywords?.length > 0) {
     lines.push('', `**Keywords:** ${summary.keywords.map(k => `${k.word} (${k.count})`).join(', ')}`)
   }
@@ -311,7 +357,7 @@ export function formatOverview(meta = {}, summary = { keywords: [], sentences: [
   if (summary.sentences?.length > 0) {
     for (const s of summary.sentences) lines.push(`- ${s}`)
   } else {
-    lines.push('- (no speech segments)')
+    lines.push(meta.media_type === 'gallery' ? '- (no text detected)' : '- (no speech segments)')
   }
   return `${lines.join('\n')}\n`
 }

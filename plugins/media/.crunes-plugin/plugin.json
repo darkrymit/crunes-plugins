@@ -3,7 +3,7 @@
   "runes": {
     "media": {
       "name": "Media Pipeline",
-      "description": "Download, transcribe, pack/unpack, and prepare video media and keyframe timelines",
+      "description": "Download, transcribe, OCR, pack/unpack, and prepare video and photo gallery media",
       "run": {
         "command": "src/index.rune.js",
         "permissions": {
@@ -15,6 +15,7 @@
             "fs.glob:**::*",
             "fs.glob:~/**::*",
             "shell.run:yt-dlp *",
+            "shell.run:gallery-dl *",
             "shell.run:uvx *",
             "shell.run:uv *",
             "shell.run:ffmpeg *",
