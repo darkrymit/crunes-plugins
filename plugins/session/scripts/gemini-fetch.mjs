@@ -36,7 +36,9 @@ export function parseHistoryPage(body) {
   if (!Array.isArray(inner) || !Array.isArray(inner[0])) throw new Error('history payload has no turn list')
   const turns = inner[0].map((t, i) => {
     const responseId = t?.[0]?.[1]
-    const user = t?.[2]?.[0]?.[0]
+    // A turn Gemini produced without a user prompt carries an empty user-part list.
+    const userParts = t?.[2]?.[0]
+    const user = Array.isArray(userParts) && userParts.length === 0 ? '' : userParts?.[0]
     const model = t?.[3]?.[0]?.[0]?.[1]?.[0]
     const ts = t?.[4]
     if (typeof responseId !== 'string' || typeof user !== 'string' || typeof model !== 'string') {

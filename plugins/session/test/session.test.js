@@ -134,6 +134,8 @@ describe('session.js (unit + fixture)', () => {
     assert.equal(turns[0].timestamp, new Date(1795896737500).toISOString())
     assert.equal(cursor, 'NEXT')
     assert.equal(parseHistoryPage(page([turn('r_0', 'a', 'b', 1)], '')).cursor, null)
+    const noPrompt = [['c_abc123', 'r_3'], ['c_abc123', 'r_x', 'rc_x'], [[], 2], [[['rc_r_3', ['unprompted reply']]]], [1, 0]]
+    assert.deepEqual(parseHistoryPage(page([noPrompt], null)).turns.map(t => [t.responseId, t.user, t.model]), [['r_3', '', 'unprompted reply']])
     assert.throws(() => parseHistoryPage(page([[['c_abc123', 'r_9']]], null)), /unexpected turn shape/)
     assert.equal(parseChatId('https://gemini.google.com/u/1/app/424d3457b65605f3?hl=en'), '424d3457b65605f3')
     assert.equal(parseChatId('not a chat'), null)
