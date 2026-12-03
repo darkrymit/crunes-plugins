@@ -100,7 +100,7 @@ async function resolveGeminiId(id) {
   const m = String(id || '').match(/gemini\.google\.com\/(?:u\/\d+\/)?app\/([0-9a-f]+)/i)
   if (!m) return id
   const scriptPath = await fs.resolve('@plugin/scripts/gemini-fetch.mjs')
-  const res = await shell.exec(`node "${scriptPath}" ${m[1].toLowerCase()}`, { throw: false })
+  const res = await shell.exec(`node "${scriptPath}" ${m[1].toLowerCase()}`, { throw: false, timeout: 180000 })
   if (res.exitCode !== 0) throw new Error((res.stderr || res.stdout || `gemini-fetch exited ${res.exitCode}`).trim())
   return JSON.parse(res.stdout).path
 }

@@ -62,7 +62,7 @@ export async function run(parsed) {
     }
     await fs.mkdir('~/.tla')
     const target = await fs.resolve(DEFAULT_JAR)
-    const res = await shell.exec(`curl -fsSL ${q(TLA2TOOLS_URL)} -o ${q(target)}`, { throw: false })
+    const res = await shell.exec(`curl -fsSL ${q(TLA2TOOLS_URL)} -o ${q(target)}`, { throw: false, timeout: 180000 })
     if (res.exitCode !== 0) {
       throw new Error(`curl exited with code ${res.exitCode}: ${(res.stderr || res.stdout || '').trim()}`)
     }
@@ -106,7 +106,7 @@ export async function run(parsed) {
     parts.push(specAbs)
 
     const cmdStr = parts.map((a, i) => (i === 0 ? a : q(a))).join(' ')
-    const res = await shell.exec(cmdStr, { throw: false })
+    const res = await shell.exec(cmdStr, { throw: false, timeout: 1800000 })
     const combined = `${res.stdout || ''}\n${res.stderr || ''}`
     const result = parseTlcOutput(combined)
 

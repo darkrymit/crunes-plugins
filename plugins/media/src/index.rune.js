@@ -97,6 +97,7 @@ async function transcribeWithWhisper(videoPath, model = 'medium') {
   const res = await shell.exec(`${prefix} ${q(scriptPath)} ${q(videoPath)}`, {
     env: { WHISPER_MODEL: model, HF_HUB_DISABLE_SYMLINKS_WARNING: '1' },
     throw: false,
+    timeout: 1800000,
   })
   if (res.exitCode !== 0) {
     throw new Error(`transcribe exited with code ${res.exitCode}: ${(res.stderr || res.stdout || '').trim()}`)
