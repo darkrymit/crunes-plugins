@@ -1,0 +1,24 @@
+{
+  "format": "1",
+  "runes": {
+    "worker": {
+      "name": "Worker",
+      "description": "Register and run named CLI worker profiles (~/.worker/workers.json + per-worker .mjs files)",
+      "run": {
+        "command": "src/index.rune.js",
+        "permissions": {
+          "allow": [
+            "fs.read:~/.worker",
+            "fs.read:~/.worker/*",
+            "fs.read:~/.worker/**",
+            "fs.write:~/.worker",
+            "fs.write:~/.worker/*",
+            "fs.write:~/.worker/**",
+            "shell.run:*"
+          ],
+          "deny": []
+        }
+      }
+    }
+  }
+}

@@ -115,6 +115,16 @@
       },
       "source": "./plugins/tla",
       "category": "global"
+    },
+    {
+      "name": "worker",
+      "description": "Register and run named CLI worker profiles (~/.worker/workers.json + per-worker .mjs files)",
+      "version": "1.0.0",
+      "author": {
+        "name": "darkrymit"
+      },
+      "source": "./plugins/worker",
+      "category": "global"
     }
   ]
 }
