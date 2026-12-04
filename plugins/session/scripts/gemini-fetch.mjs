@@ -164,7 +164,11 @@ async function main() {
   const dir = path.join(os.homedir(), '.crunes', 'cache', 'gemini')
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, `${chatId}.jsonl`)
-  const lines = turns.map((t) => JSON.stringify({ type: 'gemini_turn', chatId, ...t }))
+  // The fetch record says when this copy was taken: a chat can keep growing in the browser after it.
+  const lines = [
+    JSON.stringify({ type: 'gemini_fetch', chatId, fetchedAt: new Date().toISOString() }),
+    ...turns.map((t) => JSON.stringify({ type: 'gemini_turn', chatId, ...t })),
+  ]
   fs.writeFileSync(file, lines.join('\n') + '\n', 'utf8')
   process.stdout.write(JSON.stringify({ ok: true, path: file, turns: turns.length }))
 }

@@ -1009,14 +1009,18 @@ export function createSessionReader({ fs, sqlite } = {}) {
     };
   }
 
-  // Gemini web chats are cached by scripts/gemini-fetch.mjs as one `gemini_turn` record per turn
-  // (chatId, responseId, timestamp, user, model). The web app reports no token usage, cwd or model.
+  // Gemini web chats are cached by scripts/gemini-fetch.mjs as a `gemini_fetch` record (fetchedAt) followed
+  // by one `gemini_turn` record per turn (chatId, responseId, timestamp, user, model). The web app reports no
+  // token usage, cwd or model. Copies cached before the fetch record existed date the fetch by file mtime,
+  // which the fetch script sets when it writes the whole file.
   async function summarizeGeminiFile(filePath, stat) {
     let chatId = null;
     let firstPrompt = null;
     let startedAt = null;
     let endedAt = null;
+    let fetchedAt = null;
     for await (const o of readRecords(filePath)) {
+      if (o.type === 'gemini_fetch' && o.fetchedAt) fetchedAt = String(o.fetchedAt);
       if (o.type !== 'gemini_turn') continue;
       if (!chatId && o.chatId) chatId = String(o.chatId);
       if (!firstPrompt && o.user) firstPrompt = oneLine(o.user, 100);
@@ -1040,6 +1044,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
       parentId: null,
       startedAt: finalStarted,
       endedAt: finalEnded,
+      fetchedAt: fetchedAt || stat.mtime.toISOString(),
       endedMs: toMs(finalEnded, stat.mtimeMs),
       durationMs: Math.max(0, toMs(finalEnded, stat.mtimeMs) - toMs(finalStarted, stat.birthtimeMs)),
       usage: finalizeUsage(emptyUsage()),
@@ -1205,7 +1210,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
   }
 
   // Raise when a summary is computed differently, so cached ones are rebuilt.
-  const CACHE_VERSION = 2;
+  const CACHE_VERSION = 3;
 
   async function hydrateStub(stub, cacheObj = null, opts = {}) {
     const cached = cacheObj && cacheObj[stub.path];
@@ -1390,7 +1395,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
         if (parsed.type === 'session_meta' || parsed.type === 'turn_context' || parsed.type === 'event_msg' || parsed.type === 'response_item') {
           return summarizeCodexFile(idOrLatest, st);
         }
-        if (parsed.type === 'gemini_turn') {
+        if (parsed.type === 'gemini_fetch' || parsed.type === 'gemini_turn') {
           return summarizeGeminiFile(idOrLatest, st);
         }
         return summarizeClaudeFile(idOrLatest, st);
@@ -2692,6 +2697,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
       title: sessionSummary.title,
       startedAt: sessionSummary.startedAt,
       endedAt: sessionSummary.endedAt,
+      fetchedAt: sessionSummary.fetchedAt || null,
       stepCount: 0,
       durationMs: sessionSummary.durationMs || 0,
       models: [],
@@ -2784,6 +2790,16 @@ export function createSessionReader({ fs, sqlite } = {}) {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
+  // A Gemini chat is a cached copy: says when it was taken next to its last turn, so a reader can tell
+  // a finished chat from one that kept going in the browser after the fetch.
+  function fmtFetchLine(meta) {
+    if (meta.harness !== 'gemini' || !meta.fetchedAt) return null;
+    const fetchedMs = Date.parse(meta.fetchedAt);
+    const age = Number.isNaN(fetchedMs) ? '' : ` (${fmtDuration(Date.now() - fetchedMs)} ago)`;
+    const lastTurn = meta.endedAt ? `${fmtDateLocal(meta.endedAt)} ${fmtTime(meta.endedAt)}` : 'unknown';
+    return `- **Fetched:** ${fmtDateLocal(meta.fetchedAt)} ${fmtTime(meta.fetchedAt)}${age} · last turn ${lastTurn} · cached copy: the chat may have grown since; rerun with --refresh for the live one`;
+  }
+
   function fmtSpan(startIso, endIso) {
     if (!startIso) return '';
     const sDate = fmtDateLocal(startIso);
@@ -2867,6 +2883,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
     lines.push(
       `# Session ${meta.shortId} (${meta.harness} · ${meta.project}${branchInfo} · ${fmtSpan(meta.startedAt, meta.endedAt)} · ${meta.stepCount} steps · format: ${format})`
     );
+    const fetchLine = fmtFetchLine(meta);
+    if (fetchLine) lines.push(fetchLine);
 
     // Telemetry line
     const modelsStr = meta.models.length > 0 ? meta.models.join(', ') : 'unknown';
@@ -3224,6 +3242,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
 
     const lines = [
       `# Inspect Session ${meta.shortId} (${meta.harness} · ${meta.project} · steps ${specLabel} · format: ${format})`,
+      ...(fmtFetchLine(meta) ? [fmtFetchLine(meta)] : []),
       ''
     ];
 
@@ -3303,6 +3322,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
     lines.push(
       `# Stat ${meta.shortId} (${meta.harness} · ${meta.project}${branchInfo} · ${fmtSpan(meta.startedAt, meta.endedAt)} · ${durStr} · ${fmtTok(meta.usage)})`
     );
+    const fetchLine = fmtFetchLine(meta);
+    if (fetchLine) lines.push(fetchLine);
     lines.push(
       `- **Tokens:** \`${fmtTok(meta.usage)}\` (in ${fmtCompactNum(meta.usage.input)}, cacheWrite ${fmtCompactNum(meta.usage.cacheCreate)}, cacheRead ${fmtCompactNum(meta.usage.cacheRead)}, out ${fmtCompactNum(meta.usage.output)})`
     );

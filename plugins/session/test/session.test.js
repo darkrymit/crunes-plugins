@@ -175,6 +175,48 @@ describe('session.js (unit + fixture)', () => {
     }
   })
 
+  it('shows when a cached Gemini chat was fetched next to its last turn', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-gemini-fetch-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const turn = { type: 'gemini_turn', chatId: 'abc123', responseId: 'r_1', timestamp: '2026-11-28T15:00:00.000Z', user: 'Plan the demo deploy', model: 'Plan' }
+      const fetchedAt = '2026-11-28T18:30:00.000Z'
+      const stamped = path.join(tmp, 'stamped.jsonl')
+      fs.writeFileSync(stamped, [{ type: 'gemini_fetch', chatId: 'abc123', fetchedAt }, turn].map(o => JSON.stringify(o)).join('\n') + '\n')
+      const parsed = await parseSession(stamped)
+      assert.equal(parsed.meta.fetchedAt, fetchedAt)
+      assert.equal(parsed.meta.endedAt, turn.timestamp)
+      assert.equal(parsed.meta.stepCount, 2)
+      const fetchLine = /- \*\*Fetched:\*\* \S+ \S+ \(\S+ ago\) · last turn \S+ \S+ · cached copy[^\n]*--refresh/
+      assert.match(formatDigestMarkdown(parsed, { format: 'compact' }), fetchLine)
+      assert.match(formatStatMarkdown(parsed), fetchLine)
+      assert.match(await formatInspectMarkdown(parsed, '1', { format: 'extended' }), fetchLine)
+
+      // A copy cached before the fetch record existed dates its fetch by file mtime.
+      const legacy = path.join(tmp, 'legacy.jsonl')
+      fs.writeFileSync(legacy, JSON.stringify(turn) + '\n')
+      const mtime = new Date('2026-11-28T19:45:00.000Z')
+      fs.utimesSync(legacy, mtime, mtime)
+      assert.equal((await parseSession(legacy)).meta.fetchedAt, mtime.toISOString())
+
+      const listed = await listSessions({ homeDir: tmp, all: true, harness: 'gemini', noCache: true })
+      assert.equal(listed.length, 0)
+      const cacheDir = path.join(tmp, '.crunes', 'cache', 'gemini')
+      fs.mkdirSync(cacheDir, { recursive: true })
+      fs.copyFileSync(stamped, path.join(cacheDir, '0123456789abcdef.jsonl'))
+      const [row] = await listSessions({ homeDir: tmp, all: true, harness: 'gemini', noCache: true })
+      assert.equal(row.fetchedAt, fetchedAt)
+    } finally {
+      await env.cleanup()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves non-Gemini headers without a fetch line', async () => {
+    const parsed = { meta: { harness: 'claude', shortId: 'x', project: 'p', startedAt: null, endedAt: null, stepCount: 0, models: [], anchors: [], compactions: [], usage: { input: 0, cacheCreate: 0, cacheRead: 0, output: 0, total: 0 }, durationMs: 0, fetchedAt: '2026-11-28T18:30:00.000Z' }, turns: [], pickup: {} }
+    assert.doesNotMatch(formatStatMarkdown(parsed), /Fetched:/)
+  })
+
   it('orders by transcript endedAt even when mtimeMs is reversed and formats fmtTok', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-order-'))
     const env = setupCrunesTest({ cwd: tmp })

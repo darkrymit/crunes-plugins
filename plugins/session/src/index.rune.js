@@ -9,6 +9,7 @@ import {
   keepForInspect,
   listSessions,
   parseSession,
+  resolveSession,
   searchSessions,
 } from './session.js'
 
@@ -46,6 +47,7 @@ export function args(b) {
     })
     .command('digest', 'Transform a session transcript into a Markdown spine', c => {
       c.positional('[id]', 'Session ID, path, latest, or https://gemini.google.com/app/<id>')
+       .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'compact')
        .option('-t, --tail <turns>', 'Only include the last N turns')
        .option('-p, --project <name>', 'Project filter when resolving latest')
@@ -53,6 +55,7 @@ export function args(b) {
     })
     .command('read', 'Alias for digest', c => {
       c.positional('[id]', 'Session ID, path, latest, or https://gemini.google.com/app/<id>')
+       .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'compact')
        .option('-t, --tail <turns>', 'Only include the last N turns')
        .option('-p, --project <name>', 'Project filter when resolving latest')
@@ -60,6 +63,7 @@ export function args(b) {
     })
     .command('stat', 'Show token, model, tool, and hot-turn usage for a single session', c => {
       c.positional('[id]', 'Session ID, path, latest, or https://gemini.google.com/app/<id>')
+       .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-p, --project <name>', 'Project filter when resolving latest')
        .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini)')
        .option('--json', 'Include structured usage payload', false)
@@ -67,12 +71,14 @@ export function args(b) {
     .command('inspect', 'Inspect step details and outputs', c => {
       c.positional('<id>', 'Session ID, path, or https://gemini.google.com/app/<id>')
        .positional('<steps...>', 'Step indices or ranges (e.g. 14..18)')
+       .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'extended')
        .option('--harness <name>', 'Harness hint when resolving session ID')
     })
     .command('step', 'Alias for inspect', c => {
       c.positional('<id>', 'Session ID, path, or https://gemini.google.com/app/<id>')
        .positional('<steps...>', 'Step indices or ranges (e.g. 14..18)')
+       .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'extended')
        .option('--harness <name>', 'Harness hint when resolving session ID')
     })
@@ -94,15 +100,26 @@ async function runHostScan(cmd, opts) {
   }
 }
 
-// A Gemini web chat URL has no local transcript: the host script fetches it through Chrome into the cache
-// and its path takes the id's place. Any other id passes through unchanged.
-async function resolveGeminiId(id) {
-  const m = String(id || '').match(/gemini\.google\.com\/(?:u\/\d+\/)?app\/([0-9a-f]+)/i)
-  if (!m) return id
+async function fetchGemini(chatId) {
   const scriptPath = await fs.resolve('@plugin/scripts/gemini-fetch.mjs')
-  const res = await shell.exec(`node "${scriptPath}" ${m[1].toLowerCase()}`, { throw: false, timeout: 180000 })
+  const res = await shell.exec(`node "${scriptPath}" ${chatId.toLowerCase()}`, { throw: false, timeout: 180000 })
   if (res.exitCode !== 0) throw new Error((res.stderr || res.stdout || `gemini-fetch exited ${res.exitCode}`).trim())
   return JSON.parse(res.stdout).path
+}
+
+// A Gemini web chat URL has no local transcript: the host script fetches it through Chrome into the cache
+// and its path takes the id's place. A bare id reads the cached copy unless --refresh asks to refetch it;
+// refetching is opt-in because it drives the operator's browser, which may prompt or be away.
+async function resolveGeminiId(id, opts = {}) {
+  const m = String(id || '').match(/gemini\.google\.com\/(?:u\/\d+\/)?app\/([0-9a-f]+)/i)
+  if (m) return fetchGemini(m[1])
+  if (!opts.refresh) return id
+  const summary = await resolveSession(id || 'latest', { cwd: await fs.resolve('.'), project: opts.project, harness: opts.harness })
+  if (summary && summary.harness === 'gemini') return fetchGemini(summary.id)
+  if (summary) throw new Error(`--refresh applies only to Gemini web chats; ${summary.shortId} is a ${summary.harness} session, read live from disk`)
+  const bare = String(id || '').trim().toLowerCase().replace(/^c_/, '')
+  if (/^[0-9a-f]{16}$/.test(bare)) return fetchGemini(bare)
+  throw new Error(`session not found: ${id || 'latest'}`)
 }
 
 export async function run(parsed) {
@@ -145,7 +162,10 @@ export async function run(parsed) {
       const tokBadge = fmtTok(s.usage).padEnd(25)
       const subPrefix = s.isSubagent ? `[sub<-${(s.parentId || '').slice(0, 6)}] ` : ''
       const title = s.title || s.firstPrompt || ''
-      return `${s.shortId}  ${hBadge}  ${projBadge}  ${ageBadge}  ${durBadge}  ${tokBadge}  ${subPrefix}${title}`
+      // A cached Gemini chat's age is its last turn; the fetch age says how old the copy itself is.
+      const fetchedMs = s.harness === 'gemini' && s.fetchedAt ? Date.parse(s.fetchedAt) : NaN
+      const fetchNote = Number.isNaN(fetchedMs) ? '' : `[fetched ${fmtAge(fetchedMs)}] `
+      return `${s.shortId}  ${hBadge}  ${projBadge}  ${ageBadge}  ${durBadge}  ${tokBadge}  ${subPrefix}${fetchNote}${title}`
     })
 
     return [section.create('session', { type: 'markdown', content: lines.join('\n') + skipNote, sessions: items })]
@@ -183,7 +203,7 @@ export async function run(parsed) {
   }
 
   if (cmd === 'digest' || cmd === 'read') {
-    const sessionData = await parseSession((await resolveGeminiId(parsed.id)) || 'latest', {
+    const sessionData = await parseSession((await resolveGeminiId(parsed.id, parsed)) || 'latest', {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
@@ -194,7 +214,7 @@ export async function run(parsed) {
   }
 
   if (cmd === 'stat') {
-    const sessionData = await parseSession((await resolveGeminiId(parsed.id)) || 'latest', {
+    const sessionData = await parseSession((await resolveGeminiId(parsed.id, parsed)) || 'latest', {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
@@ -220,7 +240,7 @@ export async function run(parsed) {
 
   if (cmd === 'inspect' || cmd === 'step') {
     const stepSpec = Array.isArray(parsed.steps) ? parsed.steps.join(',') : String(parsed.steps || '')
-    const sessionData = await parseSession(await resolveGeminiId(parsed.id), {
+    const sessionData = await parseSession(await resolveGeminiId(parsed.id, parsed), {
       cwd: await fs.resolve('.'),
       harness: parsed.harness,
       keep: keepForInspect(stepSpec),
