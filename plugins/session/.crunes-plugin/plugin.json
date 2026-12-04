@@ -3,7 +3,7 @@
   "runes": {
     "session": {
       "name": "Session Reader",
-      "description": "Discover and read Claude Code, Antigravity, and Codex session transcripts as Markdown",
+      "description": "Discover and read Claude Code, Antigravity, Codex, and Gemini web chat transcripts as Markdown",
       "run": {
         "command": "src/index.rune.js",
         "permissions": {

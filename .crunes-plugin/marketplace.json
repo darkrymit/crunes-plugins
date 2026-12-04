@@ -58,7 +58,7 @@
     },
     {
       "name": "session",
-      "description": "Discover and read Claude Code and Antigravity session transcripts as Markdown",
+      "description": "Discover and read Claude Code, Antigravity, Codex, and Gemini web chat transcripts as Markdown",
       "version": "1.0.0",
       "author": {
         "name": "darkrymit"
@@ -128,7 +128,7 @@
     },
     {
       "name": "workspace",
-      "description": "Manage task-isolated git worktrees with declarative .crunes/workspace.json setup and optional workspace-setup rune hooks",
+      "description": "Manage task-isolated git worktrees with an optional project setup rune (vars.setupRune, default workspace-setup)",
       "version": "1.0.0",
       "author": {
         "name": "darkrymit"

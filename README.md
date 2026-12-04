@@ -29,11 +29,13 @@ crunes plugin install crunes-plugins@kb
 | [`token`](plugins/token) | Estimates token counts (OpenAI & Claude) and checks context budgets for files, directories, or piped `stdin`. |
 | [`outline`](plugins/outline) | Structural code outline: collapses function and method bodies while preserving signatures, types, and classes. |
 | [`secret`](plugins/secret) | Reads `.env`, `.ini`, `.properties`, `.conf`, and `.json` files with secret values and URL credentials masked. |
-| [`session`](plugins/session) | Discovers and reads Claude Code and Antigravity session transcripts as compact Markdown. |
+| [`session`](plugins/session) | Discovers and reads Claude Code, Antigravity, Codex, and Gemini web chat transcripts as compact Markdown. |
 | [`media`](plugins/media) | Downloads, transcribes, packs/unpacks (`.mcf`), and prepares video media and keyframe timelines. |
 | [`source`](plugins/source) | Checks whether registered outside sources (channels, git repos, sites, files) moved since last recorded. |
 | [`bucket`](plugins/bucket) | Registers folders anywhere on disk (default root `~/.bucket`) and finds them by id, label, or README. |
 | [`signal`](plugins/signal) | Named timers that run a command when they expire; cancel by name or prefix from any folder. |
+| [`worker`](plugins/worker) | Registers and runs named CLI worker profiles (`~/.worker/workers.json` plus one `.mjs` file per worker). |
+| [`workspace`](plugins/workspace) | Task-isolated git worktrees (`list`, `new`, `prep`, `remove`) with rollback; project-specific setup runs in an optional local rune named by `vars.setupRune` (default `workspace-setup`). |
 | [`tla`](plugins/tla) | Runs TLC model checking on TLA+ specs and renders counterexamples as Mermaid statecharts. |
 
 ## Project Plugins
