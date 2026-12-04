@@ -125,6 +125,16 @@
       },
       "source": "./plugins/worker",
       "category": "global"
+    },
+    {
+      "name": "workspace",
+      "description": "Manage task-isolated git worktrees with declarative .crunes/workspace.json setup and optional workspace-setup rune hooks",
+      "version": "1.0.0",
+      "author": {
+        "name": "darkrymit"
+      },
+      "source": "./plugins/workspace",
+      "category": "global"
     }
   ]
 }

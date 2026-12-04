@@ -1,0 +1,24 @@
+{
+  "format": "1",
+  "runes": {
+    "workspace": {
+      "name": "Workspace",
+      "description": "Manage task-isolated git worktrees with an optional project setupRune hook",
+      "vars": {
+        "setupRune": "workspace-setup"
+      },
+      "run": {
+        "command": "src/index.rune.js",
+        "permissions": {
+          "allow": [
+            "shell.run:git *",
+            "fs.read:**",
+            "fs.write:toolkit/workspaces/**",
+            "rune.run:workspace-setup"
+          ],
+          "deny": []
+        }
+      }
+    }
+  }
+}
