@@ -6,18 +6,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  allWorkers,
-  defaultProfilePath,
-  emptyRegistry,
   findWorker,
-  folderWorkers,
-  getWorker,
   listWorkers,
-  parseRegistry,
-  registerWorker,
-  removeWorker,
   runnerCommand,
   starterProfileSource,
+  validateName,
+  workerFile,
 } from '../src/worker.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -31,44 +25,22 @@ function runCrunes(cwd, args, env) {
 }
 
 describe('worker.js (pure unit)', () => {
-  it('registers, lists, gets, and removes workers', () => {
-    const reg = emptyRegistry()
-    const lex = registerWorker(reg, { name: 'lex' })
-    assert.equal(lex.file, '~/.worker/profiles/lex.mjs')
-    registerWorker(reg, { name: 'rex', file: '~/.worker/profiles/rex.mjs' })
-    assert.throws(() => registerWorker(reg, { name: 'lex' }), /already exists/)
-    assert.throws(() => registerWorker(reg, { name: '../bad' }), /invalid worker name/)
-    assert.deepEqual(listWorkers(reg).map(w => w.name), ['lex', 'rex'])
-    assert.equal(getWorker(reg, 'rex').name, 'rex')
-    assert.throws(() => getWorker(reg, 'missing'), /unknown worker/)
-    assert.equal(removeWorker(reg, { name: 'lex' }).name, 'lex')
-    assert.equal(removeWorker(reg, { name: 'lex' }), null)
-    assert.deepEqual(listWorkers(reg).map(w => w.name), ['rex'])
+  it('lists and finds folder workers, skipping invalid folder names', () => {
+    assert.deepEqual(listWorkers(['rex/worker.mjs', 'lex\\worker.mjs', 'bad name/worker.mjs']), [
+      { name: 'lex', file: '~/.worker/workers/lex/worker.mjs' },
+      { name: 'rex', file: '~/.worker/workers/rex/worker.mjs' },
+    ])
+    assert.equal(findWorker(['lex/worker.mjs'], 'lex').file, '~/.worker/workers/lex/worker.mjs')
+    assert.throws(() => findWorker([], 'lex'), /unknown worker "lex"/)
+    assert.throws(() => validateName('../bad'), /invalid worker name/)
+    assert.equal(workerFile('mal'), '~/.worker/workers/mal/worker.mjs')
   })
 
-  it('finds folder workers and lets a registered name win', () => {
-    assert.deepEqual(folderWorkers(['dex/worker.mjs', 'mal\\worker.mjs', 'bad name/worker.mjs']), [
-      { name: 'dex', file: '~/.worker/workers/dex/worker.mjs', source: 'folder' },
-      { name: 'mal', file: '~/.worker/workers/mal/worker.mjs', source: 'folder' },
-    ])
-    const reg = emptyRegistry()
-    registerWorker(reg, { name: 'mal', file: '~/.worker/profiles/mal.mjs' })
-    const all = allWorkers(reg, ['dex/worker.mjs', 'mal/worker.mjs'])
-    assert.deepEqual(all.map(w => [w.name, w.source, w.file]), [
-      ['dex', 'folder', '~/.worker/workers/dex/worker.mjs'],
-      ['mal', 'registry', '~/.worker/profiles/mal.mjs'],
-    ])
-    assert.equal(findWorker(reg, ['dex/worker.mjs'], 'dex').source, 'folder')
-    assert.throws(() => findWorker(reg, [], 'dex'), /unknown worker "dex"/)
-  })
-
-  it('parses empty or valid registries and encodes payloads safely', () => {
-    assert.deepEqual(parseRegistry(''), emptyRegistry())
-    assert.equal(defaultProfilePath('mal'), '~/.worker/profiles/mal.mjs')
+  it('scaffolds a starter profile and encodes payloads safely', () => {
     assert.match(starterProfileSource('lex'), /export default function/)
     const cmd = runnerCommand({
       scriptPath: 'C:/p q/src/runner.mjs',
-      profileFile: '~/.worker/profiles/lex.mjs',
+      profileFile: '~/.worker/workers/lex/worker.mjs',
       prompt: 'line1\n"quotes" $HOME %PATH% українська',
       session: 'auth',
     })
@@ -81,7 +53,7 @@ describe('worker.js (pure unit)', () => {
 })
 
 describe('worker.rune.js (E2E isolate)', () => {
-  it('scaffolds, lists, runs a profile with prompt & session, and removes it', () => {
+  it('scaffolds, lists and runs a folder worker with prompt & session', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-worker-test-'))
     try {
       const storeDir = path.join(tmp, 'store')
@@ -116,12 +88,13 @@ describe('worker.rune.js (E2E isolate)', () => {
       const env = { ...process.env, CRUNES_STORE: storeDir, HOME: homeDir, USERPROFILE: homeDir }
       const runW = args => runCrunes(workDir, ['-p', 'run', 'worker', ...args], env)
 
-      assert.match(runW(['new', 'mock']), /registered mock -> ~\/\.worker\/profiles\/mock\.mjs/)
-      assert.match(runW(['list']), /mock\s+ok\s+~\/\.worker\/profiles\/mock\.mjs/)
+      assert.match(runW(['list']), /no workers/)
+      assert.match(runW(['new', 'mock']), /created mock -> ~\/\.worker\/workers\/mock\/worker\.mjs/)
+      assert.match(runW(['list']), /mock\s+~\/\.worker\/workers\/mock\/worker\.mjs/)
 
-      const profilePath = path.join(homeDir, '.worker', 'profiles', 'mock.mjs')
+      // A worker dropped in as a folder runs as-is.
       fs.writeFileSync(
-        profilePath,
+        path.join(homeDir, '.worker', 'workers', 'mock', 'worker.mjs'),
         [
           'export default function ({ prompt, session }) {',
           '  return {',
@@ -133,24 +106,10 @@ describe('worker.rune.js (E2E isolate)', () => {
         ].join('\n'),
         'utf8'
       )
-
       const out = runW(['run', 'mock', '-s', 's1', 'hello \"worker\"\nline2'])
       const jsonLine = out.split(/\r?\n/).find(l => l.startsWith('{'))
       assert.ok(jsonLine, `expected JSON line in: ${out}`)
       assert.deepEqual(JSON.parse(jsonLine), { prompt: 'hello \"worker\"\nline2', session: 's1' })
-
-      assert.match(runW(['remove', 'mock']), /removed mock/)
-      assert.match(runW(['list']), /no registered workers/)
-
-      // A folder worker runs without registering, and remove points at its folder.
-      const folderDir = path.join(homeDir, '.worker', 'workers', 'folded')
-      fs.mkdirSync(folderDir, { recursive: true })
-      fs.copyFileSync(profilePath, path.join(folderDir, 'worker.mjs'))
-      assert.match(runW(['list']), /folded\s+ok\s+~\/\.worker\/workers\/folded\/worker\.mjs\s+\(folder\)/)
-      const folded = runW(['run', 'folded', 'from a folder'])
-      const foldedLine = folded.split(/\r?\n/).find(l => l.startsWith('{'))
-      assert.deepEqual(JSON.parse(foldedLine), { prompt: 'from a folder', session: 'none' })
-      assert.match(runW(['remove', 'folded']), /folded is a folder worker: delete ~\/\.worker\/workers\/folded\/ to remove it/)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
     }

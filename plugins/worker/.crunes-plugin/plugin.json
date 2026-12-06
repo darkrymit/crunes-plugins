@@ -3,17 +3,15 @@
   "runes": {
     "worker": {
       "name": "Worker",
-      "description": "Register and run named CLI worker profiles (~/.worker/workers.json + per-worker .mjs files)",
+      "description": "Run cheap helper workers on a local model: one folder per worker, ~/.worker/workers/<name>/worker.mjs",
       "run": {
         "command": "src/index.rune.js",
         "permissions": {
           "allow": [
-            "fs.read:~/.worker",
-            "fs.read:~/.worker/*",
-            "fs.read:~/.worker/**",
-            "fs.write:~/.worker",
-            "fs.write:~/.worker/*",
-            "fs.write:~/.worker/**",
+            "fs.read:~/.worker/workers",
+            "fs.read:~/.worker/workers/**",
+            "fs.write:~/.worker/workers",
+            "fs.write:~/.worker/workers/**",
             "fs.glob:~/.worker/workers::*/worker.mjs",
             "shell.run:*"
           ],
