@@ -1070,3 +1070,88 @@ describe('session.js (hybrid host scan & fast mode)', () => {
     }
   })
 })
+
+describe('session.js (Pi)', () => {
+  it('lists, parses, stats, digests and inspects a Pi session', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-pi-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const dir = path.join(tmp, '.pi', 'agent', 'sessions', '--home-user-demo-app--')
+      fs.mkdirSync(dir, { recursive: true })
+      const id = '44444444-5555-4666-8777-888888888888'
+      const usage = (input, cacheRead, output) => ({ input, output, cacheRead, cacheWrite: 0, totalTokens: input + cacheRead + output })
+      const msg = (n, ts, message) => ({ type: 'message', id: `m${n}`, parentId: n > 1 ? `m${n - 1}` : null, timestamp: ts, message })
+      fs.writeFileSync(path.join(dir, `2026-12-06T10-00-00-000Z_${id}.jsonl`), [
+        { type: 'session', version: 3, id, timestamp: '2026-12-06T10:00:00.000Z', cwd: '/home/user/demo-app' },
+        { type: 'model_change', id: 'mc', parentId: null, timestamp: '2026-12-06T10:00:00.100Z', provider: 'ollama', modelId: 'local-model' },
+        msg(1, '2026-12-06T10:00:01.000Z', { role: 'user', content: [{ type: 'text', text: 'is the build green?' }] }),
+        msg(2, '2026-12-06T10:00:03.000Z', { role: 'assistant', model: 'local-model', usage: usage(1000, 0, 50), content: [
+          { type: 'thinking', thinking: 'Run the tests first.' },
+          { type: 'toolCall', id: 'call_1', name: 'bash', arguments: { command: 'npm test' } },
+        ] }),
+        msg(3, '2026-12-06T10:00:05.000Z', { role: 'toolResult', toolCallId: 'call_1', toolName: 'bash', content: [{ type: 'text', text: '1 test failed: sum adds' }], isError: false }),
+        msg(4, '2026-12-06T10:00:07.000Z', { role: 'assistant', model: 'local-model', usage: usage(100, 900, 30), content: [{ type: 'text', text: 'Not green: the sum test fails.' }] }),
+      ].map(o => JSON.stringify(o)).join('\n') + '\n')
+
+      const sessions = await listSessions({ homeDir: tmp, all: true, harness: 'pi' })
+      assert.equal(sessions.length, 1)
+      assert.equal(sessions[0].shortId, '44444444')
+      assert.equal(sessions[0].project, 'demo-app')
+      assert.equal(sessions[0].title, 'is the build green?')
+      assert.equal(sessions[0].usage.total, 2080)
+
+      const parsed = await parseSession('44444444', { homeDir: tmp, harness: 'pi' })
+      assert.equal(parsed.meta.toolCounts.bash, 1)
+      assert.deepEqual(parsed.meta.models, ['local-model'])
+      assert.match(formatStatMarkdown(parsed), /2\.1k\//)
+
+      const digestMd = formatDigestMarkdown(parsed, { format: 'standard' })
+      assert.match(digestMd, /is the build green\?/)
+      assert.match(digestMd, /npm test/)
+      assert.match(digestMd, /Not green: the sum test fails\./)
+
+      assert.match(await formatInspectMarkdown(parsed, '0..2', { format: 'extended' }), /1 test failed: sum adds/)
+
+      const hits = await searchSessions('sum test fails', { homeDir: tmp, all: true, harness: 'pi' })
+      assert.equal(hits.length, 1)
+    } finally {
+      await env.cleanup()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('session.rune.js (--home)', () => {
+  it('reads sessions from another home folder, such as a sandbox home, and not from the real one', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-home-'))
+    try {
+      const writeClaude = (home, id, prompt) => {
+        const dir = path.join(home, '.claude', 'projects', 'c--work-demo')
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(path.join(dir, `${id}.jsonl`), JSON.stringify({ type: 'user', timestamp: '2026-12-06T10:00:00Z', message: { content: prompt } }) + '\n')
+      }
+      writeClaude(tmp, 'aaaaaaaa-0000-4000-8000-000000000000', 'prompt in the real home')
+      writeClaude(path.join(tmp, 'sandbox-home'), 'bbbbbbbb-0000-4000-8000-000000000000', 'prompt in the sandbox home')
+      fs.mkdirSync(path.join(tmp, '.crunes', 'runes'), { recursive: true })
+      fs.cpSync(srcDir, path.join(tmp, '.crunes', 'runes', 'session'), { recursive: true })
+      fs.writeFileSync(path.join(tmp, '.crunes', 'config.json'), JSON.stringify({
+        runes: { session: { run: { command: '.crunes/runes/session/index.rune.js', permissions: { allow: [
+          'fs.read:./.crunes/runes/session/**',
+          'fs.glob:~/.claude/projects::**/*.jsonl', 'fs.read:~/.claude/projects/**',
+          'fs.glob:./sandbox-home/.claude/projects::**/*.jsonl', 'fs.read:./sandbox-home/**',
+          'fs.read:bbbbbbbb',
+        ] } } } },
+      }))
+      const env = { ...process.env, HOME: tmp, USERPROFILE: tmp }
+      const own = runCrunes(tmp, ['-p', 'run', 'session', 'list', '--all', '--harness', 'claude'], env)
+      assert.match(own, /prompt in the real home/)
+      assert.doesNotMatch(own, /prompt in the sandbox home/)
+      const sandbox = runCrunes(tmp, ['-p', 'run', 'session', 'list', '--all', '--harness', 'claude', '--home', './sandbox-home'], env)
+      assert.match(sandbox, /prompt in the sandbox home/)
+      assert.doesNotMatch(sandbox, /prompt in the real home/)
+      assert.match(runCrunes(tmp, ['-p', 'run', 'session', 'digest', 'bbbbbbbb', '--harness', 'claude', '--home', './sandbox-home'], env), /prompt in the sandbox home/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})

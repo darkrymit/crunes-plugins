@@ -75,7 +75,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
       agyDirs: opts.agyDir ? [opts.agyDir] : AGY_APPS.map(app => path.join(home, '.gemini', app, 'brain')),
       codexDirs: opts.codexDir ? [opts.codexDir] : ['sessions', 'archived_sessions'].map(d => path.join(home, '.codex', d)),
       // Gemini web chats have no local transcript; these are the copies scripts/gemini-fetch.mjs cached.
-      geminiDir: opts.geminiDir || path.join(home, '.crunes', 'cache', 'gemini')
+      geminiDir: opts.geminiDir || path.join(home, '.crunes', 'cache', 'gemini'),
+      piDir: opts.piDir || path.join(home, '.pi', 'agent', 'sessions')
     };
   }
 
@@ -1055,8 +1056,73 @@ export function createSessionReader({ fs, sqlite } = {}) {
     };
   }
 
+  // Pi keeps one file per session at sessions/<folder-slug>/<time>_<id>.jsonl: a `session` record (id, cwd),
+  // `model_change` records, then `message` records whose message.role is user, assistant or toolResult.
+  // An assistant message carries its own usage, with input excluding cache reads.
+  const piUsageDelta = u => (u && typeof u === 'object'
+    ? { input: Number(u.input) || 0, cacheCreate: Number(u.cacheWrite) || 0, cacheRead: Number(u.cacheRead) || 0, output: Number(u.output) || 0 }
+    : null);
+  const piText = content => (Array.isArray(content)
+    ? content.filter(b => b && b.type === 'text' && b.text).map(b => b.text).join('\n')
+    : String(content || ''));
+
+  async function summarizePiFile(filePath, stat) {
+    let id = null;
+    let cwd = null;
+    let model = null;
+    let firstPrompt = null;
+    let startedAt = null;
+    let endedAt = null;
+    const usageAcc = emptyUsage();
+    for await (const o of readRecords(filePath)) {
+      if (o.timestamp) {
+        if (!startedAt) startedAt = o.timestamp;
+        endedAt = o.timestamp;
+      }
+      if (o.type === 'session') {
+        id = o.id || id;
+        cwd = o.cwd || cwd;
+      } else if (o.type === 'model_change' && o.modelId) {
+        model = o.modelId;
+      } else if (o.type === 'message' && o.message) {
+        const m = o.message;
+        if (m.role === 'user' && !firstPrompt) firstPrompt = oneLine(cleanUserText(piText(m.content)), 100) || null;
+        if (m.role === 'assistant') {
+          if (m.model) model = m.model;
+          const d = piUsageDelta(m.usage);
+          if (d) addUsage(usageAcc, d);
+        }
+      }
+    }
+    id = id || path.basename(filePath, '.jsonl').replace(/^.*_/, '');
+    const finalStarted = startedAt || stat.birthtime.toISOString();
+    const finalEnded = endedAt || stat.mtime.toISOString();
+    return {
+      id,
+      shortId: id.slice(0, 8),
+      harness: 'pi',
+      project: cwd ? path.basename(cwd) : 'unknown',
+      cwd: cwd || null,
+      branch: null,
+      model: model || null,
+      title: firstPrompt || id.slice(0, 8),
+      firstPrompt: firstPrompt || '',
+      isSubagent: false,
+      parentId: null,
+      startedAt: finalStarted,
+      endedAt: finalEnded,
+      endedMs: toMs(finalEnded, stat.mtimeMs),
+      durationMs: Math.max(0, toMs(finalEnded, stat.mtimeMs) - toMs(finalStarted, stat.birthtimeMs)),
+      usage: finalizeUsage(usageAcc),
+      usageFromRecords: false,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      path: filePath
+    };
+  }
+
   async function discoverSessionStubs(opts = {}) {
-      const { claudeDir, agyDirs, codexDirs, geminiDir } = defaultDirs(opts);
+      const { claudeDir, agyDirs, codexDirs, geminiDir, piDir } = defaultDirs(opts);
     const wantHarness = opts.harness ? opts.harness.toLowerCase() : null;
     const includeSubagents = Boolean(opts.includeSubagents || opts.subagents);
     const stubs = [];
@@ -1162,8 +1228,26 @@ export function createSessionReader({ fs, sqlite } = {}) {
       return local;
     })();
 
-    const [claudeStubs, agyGroups, codexGroups, geminiStubs] = await Promise.all([claudePromise, agyPromise, codexPromise, geminiPromise]);
-    stubs.push(...claudeStubs, ...geminiStubs);
+    const piPromise = (async () => {
+      const local = [];
+      if ((!wantHarness || wantHarness === 'pi') && (await fs.exists(piDir))) {
+        try {
+          const files = await fs.glob('*/*.jsonl', { cwd: piDir, dot: true });
+          const candidates = files.map(rel => path.join(piDir, rel.replace(/\\/g, '/')));
+          const stats = await mapLimit(candidates, statConc, f => safeStat(f));
+          for (let i = 0; i < candidates.length; i++) {
+            const st = stats[i];
+            if (!st || !st.isFile || st.size <= 0) continue;
+            const id = path.basename(candidates[i], '.jsonl').replace(/^.*_/, '');
+            local.push({ id, harness: 'pi', path: candidates[i], stat: st, mtimeMs: st.mtimeMs });
+          }
+        } catch (_) {}
+      }
+      return local;
+    })();
+
+    const [claudeStubs, agyGroups, codexGroups, geminiStubs, piStubs] = await Promise.all([claudePromise, agyPromise, codexPromise, geminiPromise, piPromise]);
+    stubs.push(...claudeStubs, ...geminiStubs, ...piStubs);
     for (const g of agyGroups) stubs.push(...g);
     // Active before archived and plain before compressed: a later copy of a listed session is skipped.
     const seenCodex = new Set();
@@ -1229,6 +1313,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
     if (stub.harness === 'claude') summary = await summarizeClaudeFile(stub.path, stub.stat, { fast });
     else if (stub.harness === 'codex') summary = await summarizeCodexFile(stub.path, stub.stat, { fast });
     else if (stub.harness === 'gemini') summary = await summarizeGeminiFile(stub.path, stub.stat);
+    else if (stub.harness === 'pi') summary = await summarizePiFile(stub.path, stub.stat);
     else summary = await summarizeAgyFile(stub.path, stub.stat, { fast });
 
     if (cacheObj && summary && !fast) {
@@ -2684,6 +2769,120 @@ export function createSessionReader({ fs, sqlite } = {}) {
     return finalizeParsedSession(meta, steps, sessionSummary);
   }
 
+  async function parsePiTranscript(sessionSummary, keep) {
+    const meta = {
+      id: sessionSummary.id,
+      shortId: sessionSummary.shortId,
+      harness: 'pi',
+      project: sessionSummary.project,
+      cwd: sessionSummary.cwd,
+      branch: null,
+      title: sessionSummary.title,
+      startedAt: sessionSummary.startedAt,
+      endedAt: sessionSummary.endedAt,
+      stepCount: 0,
+      durationMs: sessionSummary.durationMs || 0,
+      models: [],
+      usage: emptyUsage(),
+      modelUsage: {},
+      toolCounts: {},
+      thinkingTurns: 0,
+      anchors: [],
+      compactions: [],
+      skills: [],
+      mutations: [],
+      errors: [],
+      hookBlocks: [],
+      loops: []
+    };
+    const seenModels = new Set();
+    const addModel = name => {
+      if (name && !seenModels.has(name)) {
+        seenModels.add(name);
+        meta.models.push(name);
+      }
+    };
+    const ledger = createToolLedger(meta, keep);
+    const readResult = (o) => {
+      const m = o.type === 'message' && o.message;
+      if (m && m.role === 'toolResult' && m.toolCallId) ledger.result(m.toolCallId, piText(m.content), Boolean(m.isError));
+    };
+
+    const steps = [];
+    let stepCounter = 0;
+    for await (const o of readRecords(sessionSummary.path)) {
+      const ts = o.timestamp || null;
+      if (o.type === 'session') {
+        if (!meta.cwd && o.cwd) {
+          meta.cwd = o.cwd;
+          meta.project = path.basename(o.cwd);
+        }
+        continue;
+      }
+      if (o.type === 'model_change') {
+        addModel(o.modelId);
+        continue;
+      }
+      if (o.type !== 'message' || !o.message) continue;
+      const m = o.message;
+
+      if (m.role === 'user') {
+        const cleaned = cleanUserText(piText(m.content));
+        if (cleaned) {
+          steps.push({ index: stepCounter++, kind: 'user', timestamp: ts, text: cleaned, rawContent: m.content, tools: [], truncated: false });
+          slimStep(steps[steps.length - 1], keep);
+        }
+        continue;
+      }
+
+      if (m.role === 'assistant') {
+        addModel(m.model);
+        const blocks = Array.isArray(m.content) ? m.content : [];
+        const thinking = blocks.filter(b => b && b.type === 'thinking' && b.thinking).map(b => b.thinking).join('\n');
+        if (thinking) meta.thinkingTurns += 1;
+        const tools = [];
+        for (const b of blocks) {
+          if (!b || b.type !== 'toolCall') continue;
+          const norm = normalizeToolCall(b.name, b.arguments || {}, meta.cwd);
+          norm.step = stepCounter;
+          norm.resultStep = stepCounter;
+          norm.truncated = false;
+          ledger.call(b.id, norm, stepCounter);
+          meta.toolCounts[norm.name] = (meta.toolCounts[norm.name] || 0) + 1;
+          tools.push(norm);
+        }
+        const delta = piUsageDelta(m.usage) || emptyUsage();
+        addUsage(meta.usage, delta);
+        const mName = m.model || meta.models[meta.models.length - 1] || 'pi';
+        if (!meta.modelUsage[mName]) meta.modelUsage[mName] = { ...emptyUsage(), turns: 0 };
+        addUsage(meta.modelUsage[mName], delta);
+        meta.modelUsage[mName].turns += 1;
+        steps.push({
+          index: stepCounter++,
+          kind: 'assistant',
+          timestamp: ts,
+          endTimestamp: ts,
+          text: piText(blocks).trim(),
+          thinking,
+          usage: finalizeUsage(delta),
+          tools,
+          truncated: false
+        });
+        slimStep(steps[steps.length - 1], keep);
+        continue;
+      }
+
+      readResult(o);
+    }
+    if (ledger.needsReplay()) {
+      for await (const o of readRecords(sessionSummary.path)) readResult(o);
+    }
+
+    ledger.finish();
+    meta.stepCount = steps.length;
+    return finalizeParsedSession(meta, steps, sessionSummary);
+  }
+
   // Shortcut: bridge commands and Run Command banners stay as text inside model turns; upgrade: digest needs
   // tool lines for Gemini chats → parse them from the hNvQHb payload in scripts/gemini-fetch.mjs.
   async function parseGeminiTranscript(sessionSummary, keep) {
@@ -2766,6 +2965,9 @@ export function createSessionReader({ fs, sqlite } = {}) {
     }
     if (summary.harness === 'gemini') {
       return parseGeminiTranscript(summary, opts.keep);
+    }
+    if (summary.harness === 'pi') {
+      return parsePiTranscript(summary, opts.keep);
     }
     return parseClaudeTranscript(summary, opts.keep);
   }

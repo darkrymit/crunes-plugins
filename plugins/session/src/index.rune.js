@@ -31,7 +31,8 @@ export function args(b) {
       c.positional('[query]', 'Filter by session id, title, or project')
        .option('-p, --project <name>', 'Filter by project or workspace name')
        .option('-a, --all', 'Show sessions across all projects', false)
-       .option('--harness <name>', 'Filter by harness (claude | agy | codex | gemini)')
+       .option('--harness <name>', 'Filter by harness (claude | agy | codex | gemini | pi)')
+       .option('--home <dir>', 'Read sessions from this home folder instead of your own, e.g. a sandbox home')
        .option('--subagents', 'Include child subagent sessions', false)
        .option('-s, --sort <by>', 'Sort by: recent | tokens | duration | size', 'recent')
        .option('-n, --limit <number>', 'Maximum sessions to return', '15')
@@ -41,7 +42,8 @@ export function args(b) {
       c.positional('<query>', 'Search text or /regex/flags')
        .option('-p, --project <name>', 'Filter by project or workspace name')
        .option('-a, --all', 'Search sessions across all projects', false)
-       .option('--harness <name>', 'Filter by harness (claude | agy | codex | gemini)')
+       .option('--harness <name>', 'Filter by harness (claude | agy | codex | gemini | pi)')
+       .option('--home <dir>', 'Read sessions from this home folder instead of your own, e.g. a sandbox home')
        .option('--subagents', 'Include child subagent sessions', false)
        .option('-n, --limit <number>', 'Maximum matching hits to return', '20')
     })
@@ -51,7 +53,8 @@ export function args(b) {
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'compact')
        .option('-t, --tail <turns>', 'Only include the last N turns')
        .option('-p, --project <name>', 'Project filter when resolving latest')
-       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini)')
+       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini | pi)')
+       .option('--home <dir>', 'Read sessions from this home folder instead of your own, e.g. a sandbox home')
     })
     .command('read', 'Alias for digest', c => {
       c.positional('[id]', 'Session ID, path, latest, or https://gemini.google.com/app/<id>')
@@ -59,13 +62,15 @@ export function args(b) {
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'compact')
        .option('-t, --tail <turns>', 'Only include the last N turns')
        .option('-p, --project <name>', 'Project filter when resolving latest')
-       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini)')
+       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini | pi)')
+       .option('--home <dir>', 'Read sessions from this home folder instead of your own, e.g. a sandbox home')
     })
     .command('stat', 'Show token, model, tool, and hot-turn usage for a single session', c => {
       c.positional('[id]', 'Session ID, path, latest, or https://gemini.google.com/app/<id>')
        .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-p, --project <name>', 'Project filter when resolving latest')
-       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini)')
+       .option('--harness <name>', 'Harness filter (claude | agy | codex | gemini | pi)')
+       .option('--home <dir>', 'Read sessions from this home folder instead of your own, e.g. a sandbox home')
        .option('--json', 'Include structured usage payload', false)
     })
     .command('inspect', 'Inspect step details and outputs', c => {
@@ -74,6 +79,7 @@ export function args(b) {
        .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'extended')
        .option('--harness <name>', 'Harness hint when resolving session ID')
+       .option('--home <dir>', 'Read sessions from this home folder instead of your own, e.g. a sandbox home')
     })
     .command('step', 'Alias for inspect', c => {
       c.positional('<id>', 'Session ID, path, or https://gemini.google.com/app/<id>')
@@ -81,6 +87,7 @@ export function args(b) {
        .option('--refresh', 'Refetch a cached Gemini chat through Chrome before reading (a URL always refetches)', false)
        .option('-f, --format <level>', 'Detail level: compact | standard | extended | full', 'extended')
        .option('--harness <name>', 'Harness hint when resolving session ID')
+       .option('--home <dir>', 'Read sessions from this home folder instead of your own, e.g. a sandbox home')
     })
 }
 
@@ -114,7 +121,7 @@ async function resolveGeminiId(id, opts = {}) {
   const m = String(id || '').match(/gemini\.google\.com\/(?:u\/\d+\/)?app\/([0-9a-f]+)/i)
   if (m) return fetchGemini(m[1])
   if (!opts.refresh) return id
-  const summary = await resolveSession(id || 'latest', { cwd: await fs.resolve('.'), project: opts.project, harness: opts.harness })
+  const summary = await resolveSession(id || 'latest', { cwd: await fs.resolve('.'), project: opts.project, harness: opts.harness, homeDir: opts.home })
   if (summary && summary.harness === 'gemini') return fetchGemini(summary.id)
   if (summary) throw new Error(`--refresh applies only to Gemini web chats; ${summary.shortId} is a ${summary.harness} session, read live from disk`)
   const bare = String(id || '').trim().toLowerCase().replace(/^c_/, '')
@@ -134,6 +141,7 @@ export async function run(parsed) {
       project: parsed.project,
       all: Boolean(parsed.all),
       harness: parsed.harness,
+      homeDir: parsed.home,
       subagents: Boolean(parsed.subagents),
       sort: parsed.sort || 'recent',
       query: parsed.query,
@@ -155,7 +163,7 @@ export async function run(parsed) {
     }
 
     const lines = items.map(s => {
-      const hBadge = s.harness === 'claude' ? 'claude' : s.harness === 'codex' ? 'codex ' : s.harness === 'gemini' ? 'gemini' : 'agy   '
+      const hBadge = s.harness === 'claude' ? 'claude' : s.harness === 'codex' ? 'codex ' : s.harness === 'gemini' ? 'gemini' : s.harness === 'pi' ? 'pi    ' : 'agy   '
       const projBadge = (s.project || 'unknown').padEnd(14).slice(0, 14)
       const ageBadge = fmtAge(s.endedMs || s.mtimeMs).padStart(7)
       const durBadge = fmtDuration(s.durationMs || 0).padStart(6)
@@ -178,6 +186,7 @@ export async function run(parsed) {
       project: parsed.project,
       all: Boolean(parsed.all),
       harness: parsed.harness,
+      homeDir: parsed.home,
       subagents: Boolean(parsed.subagents),
       limit: Number(parsed.limit) || 20,
       query: parsed.query,
@@ -195,7 +204,7 @@ export async function run(parsed) {
       return [section.create('session', { type: 'markdown', content: `No matching transcript lines found.${skipNote}`, hits: [] })]
     }
     const lines = hits.map(h => {
-      const hBadge = h.harness === 'claude' ? 'claude' : h.harness === 'codex' ? 'codex ' : h.harness === 'gemini' ? 'gemini' : 'agy   '
+      const hBadge = h.harness === 'claude' ? 'claude' : h.harness === 'codex' ? 'codex ' : h.harness === 'gemini' ? 'gemini' : h.harness === 'pi' ? 'pi    ' : 'agy   '
       const loc = h.turnNum ? `U/A#${h.turnNum} step #${h.step}` : `step #${h.step}`
       return `${h.shortId}  ${hBadge}  ${(h.project || 'unknown').padEnd(14).slice(0, 14)}  [${loc} · ${h.kind}]  ${h.snippet}`
     })
@@ -207,6 +216,7 @@ export async function run(parsed) {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
+      homeDir: parsed.home,
       keep: keepForDigest(parsed.format || 'compact'),
     })
     const md = formatDigestMarkdown(sessionData, { format: parsed.format || 'compact', tail: parsed.tail })
@@ -218,6 +228,7 @@ export async function run(parsed) {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
+      homeDir: parsed.home,
       keep: keepForDigest('compact'),
     })
     const md = formatStatMarkdown(sessionData)
@@ -243,6 +254,7 @@ export async function run(parsed) {
     const sessionData = await parseSession(await resolveGeminiId(parsed.id, parsed), {
       cwd: await fs.resolve('.'),
       harness: parsed.harness,
+      homeDir: parsed.home,
       keep: keepForInspect(stepSpec),
     })
     const md = await formatInspectMarkdown(sessionData, stepSpec, { format: parsed.format || 'extended' })
