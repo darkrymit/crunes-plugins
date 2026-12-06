@@ -1,11 +1,13 @@
 import { fs, rune, section, shell } from '@utils'
 import {
+  FOLDER_GLOB,
   PROFILES_DIR,
   REGISTRY,
   REGISTRY_DIR,
+  WORKERS_DIR,
+  allWorkers,
   defaultProfilePath,
-  getWorker,
-  listWorkers,
+  findWorker,
   parseRegistry,
   registerWorker,
   removeWorker,
@@ -23,6 +25,11 @@ async function withRegistry(fn) {
     await fs.write(REGISTRY, JSON.stringify(reg, null, 2))
   }
   return result
+}
+
+async function folderPaths() {
+  if (!(await fs.exists(WORKERS_DIR))) return []
+  return fs.glob(FOLDER_GLOB, { cwd: WORKERS_DIR })
 }
 
 function out(key, content, data = {}) {
@@ -68,18 +75,20 @@ export async function run(parsed) {
   }
 
   if (cmd === 'list') {
-    const rows = await withRegistry(async reg => listWorkers(reg))
+    const paths = await folderPaths()
+    const rows = await withRegistry(async reg => allWorkers(reg, paths))
     const checked = []
     for (const w of rows) {
       checked.push({ ...w, exists: await fs.exists(w.file) })
     }
     if (parsed.json) return out('list', JSON.stringify(checked, null, 2), { workers: checked })
-    const lines = checked.map(w => `${w.name}  ${w.exists ? 'ok' : 'missing'}  ${w.file}`)
+    const lines = checked.map(w => `${w.name}  ${w.exists ? 'ok' : 'missing'}  ${w.file}${w.source === 'folder' ? '  (folder)' : ''}`)
     return out('list', lines.join('\n') || 'no registered workers', { workers: checked })
   }
 
   if (cmd === 'run') {
-    const entry = await withRegistry(async reg => getWorker(reg, parsed.name))
+    const paths = await folderPaths()
+    const entry = await withRegistry(async reg => findWorker(reg, paths, parsed.name))
     if (!(await fs.exists(entry.file))) {
       throw new Error(`worker "${entry.name}" profile missing: ${entry.file}`)
     }
@@ -101,7 +110,11 @@ export async function run(parsed) {
 
   if (cmd === 'remove') {
     const removed = await withRegistry(async reg => removeWorker(reg, { name: parsed.name }))
-    if (!removed) return out('remove', `not found: ${parsed.name}`, { removed: null })
+    if (!removed) {
+      const folder = allWorkers({ workers: {} }, await folderPaths()).find(w => w.name === parsed.name)
+      if (folder) return out('remove', `${folder.name} is a folder worker: delete ${WORKERS_DIR}/${folder.name}/ to remove it`, { removed: null })
+      return out('remove', `not found: ${parsed.name}`, { removed: null })
+    }
     return out('remove', `removed ${removed.name} (profile kept at ${removed.file})`, { removed })
   }
 

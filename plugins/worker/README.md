@@ -12,3 +12,5 @@ crunes -p run worker remove lex
 ```
 
 Each profile (`~/.worker/profiles/<name>.mjs`) exports a default function `({ prompt, session, cwd }) => ({ cmd, args, cwd?, env? })`.
+
+Folder workers need no registering: `~/.worker/workers/<name>/worker.mjs` is found by `list` and `run` (a registered worker of the same name wins), so a tool can install a worker by dropping its folder. Remove one by deleting its folder.
