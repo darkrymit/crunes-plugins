@@ -86,8 +86,9 @@ async function walkMatching(rootDir, pattern) {
     return out
   }
 
+  const oneLevel = pattern.startsWith('*/')
   const out = []
-  const suffix = pattern.replace(/^\*\*\//, '')
+  const suffix = pattern.replace(/^(\*\*\/|\*\/)/, '')
 
   async function visit(absDir, relDir) {
     let entries
@@ -101,9 +102,10 @@ async function walkMatching(rootDir, pattern) {
       const abs = path.join(absDir, ent.name)
       if (ent.isDirectory()) {
         if (ent.name === 'tool-results' || ent.name === '.system_generated') continue
+        if (oneLevel && relDir) continue
         await visit(abs, rel)
       } else if (ent.isFile()) {
-        if (ent.name.endsWith(suffix.slice(1))) {
+        if ((!oneLevel || relDir) && ent.name.endsWith(suffix.slice(1))) {
           out.push(rel)
         }
       }

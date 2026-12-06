@@ -1154,4 +1154,36 @@ describe('session.rune.js (--home)', () => {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
+
+  it('lists Pi sessions via host scan.mjs (*/*.jsonl) under --home', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-pi-scan-'))
+    try {
+      const piDir = path.join(tmp, 'sandbox-home', '.pi', 'agent', 'sessions', '--demo-app--')
+      fs.mkdirSync(piDir, { recursive: true })
+      fs.writeFileSync(path.join(piDir, '2026-12-06T16-40-54-797Z_play-1.jsonl'), [
+        JSON.stringify({ type: 'session', version: 3, id: 'play-1', timestamp: '2026-12-06T16:40:54.797Z', cwd: 'C:/work/demo-app' }),
+        JSON.stringify({ type: 'message', id: 'm1', timestamp: '2026-12-06T16:40:55.000Z', message: { role: 'user', content: [{ type: 'text', text: 'pi scan prompt' }] } }),
+      ].join('\n') + '\n')
+      const scanPath = path.resolve(srcDir, '../scripts/scan.mjs')
+      const out = execFileSync(process.execPath, [scanPath, 'list'], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          SESSION_SCAN_OPTS: JSON.stringify({
+            cwd: tmp,
+            all: true,
+            harness: 'pi',
+            homeDir: path.join(tmp, 'sandbox-home'),
+          }),
+        },
+      })
+      const parsed = JSON.parse(out)
+      assert.equal(parsed.ok, true)
+      assert.equal(parsed.items.length, 1)
+      assert.equal(parsed.items[0].shortId, 'play-1')
+      assert.equal(parsed.items[0].title, 'pi scan prompt')
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
 })
