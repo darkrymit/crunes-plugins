@@ -182,32 +182,19 @@ export function createSessionReader({ fs, sqlite } = {}) {
     return text.trim().startsWith('This session is being continued from a previous conversation that ran out of context.');
   }
 
-  function inferProjectFromText(text) {
-    if (!text) return null;
-    // 1. Check Dex status header: "Dex · <project> ›"
-    const dexHeader = /Dex\s*·\s*([A-Za-z0-9_.-]+)\s*›/.exec(text);
-    if (dexHeader && dexHeader[1] && dexHeader[1] !== '<project>') {
-      return dexHeader[1];
-    }
-    // 2. Check workspace URI or repo roots preceded by a path separator (never matching JSON \n escapes)
-    const sep = '(?:\\\\\\\\+|\\/+|%5[cC]|%2[fF])';
-    const pathMatch = new RegExp(`${sep}(?:Playground|Documents|Homelab)${sep}([A-Za-z0-9_.-]+)`, 'i').exec(text);
-    if (pathMatch) return pathMatch[1];
-    const workMatch = new RegExp(`${sep}Work${sep}[A-Za-z0-9_.-]+${sep}([A-Za-z0-9_.-]+)`, 'i').exec(text);
-    if (workMatch) return workMatch[1];
-    return null;
+  function uriToPath(uri) {
+    if (!uri || typeof uri !== 'string' || !uri.startsWith('file://')) return null;
+    let p = uri.slice('file://'.length);
+    try {
+      p = decodeURIComponent(p);
+    } catch (_) {}
+    if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+    return p.replace(/\/+$/, '') || null;
   }
 
   function inferProjectFromClaudeDir(projDirName) {
     if (!projDirName) return 'unknown';
-    const m = /-(?:Playground|Work|Documents|Homelab|repos|projects)-(?:[A-Za-z0-9_.-]+-)?([A-Za-z0-9_.-]+)$/i.exec(projDirName);
-    // Prefer everything after Playground/Documents/Homelab, or after Work/<org>/
-    const pgMatch = /-(?:Playground|Documents|Homelab)-(.+)$/i.exec(projDirName);
-    if (pgMatch) return pgMatch[1];
-    const workMatch = /-Work-[^-]+-(.+)$/i.exec(projDirName);
-    if (workMatch) return workMatch[1];
-    if (m) return m[1];
-    return projDirName.split('-').pop() || 'unknown';
+    return projDirName.split('-').filter(Boolean).pop() || 'unknown';
   }
 
   function emptyUsage() {
@@ -686,11 +673,29 @@ export function createSessionReader({ fs, sqlite } = {}) {
 
   const AGY_PAGE_ROWS = 20;
 
+  // Field numbers observed in Antigravity trajectory_metadata_blob: 1 is workspace (1.1 URI, 1.4 branch),
+  // 7 is primary workspace URI (or "outside-of-project").
+  function readAgyTrajectoryMeta(data) {
+    const fields = readProtoFields(data);
+    const decodeText = bytes => (isBytes(bytes) ? Buffer.from(bytes).toString('utf8') : null);
+    let cwd = null;
+    let branch = null;
+    const ws = protoLast(fields, 1);
+    if (isBytes(ws)) {
+      const wsFields = readProtoFields(ws);
+      cwd = uriToPath(decodeText(protoLast(wsFields, 1)));
+      const b = decodeText(protoLast(wsFields, 4));
+      if (b) branch = b;
+    }
+    if (!cwd) cwd = uriToPath(decodeText(protoLast(fields, 7)));
+    return { cwd, branch };
+  }
+
   /**
-   * Some Antigravity apps leave token counts out of the transcript and keep them in the conversation
-   * database beside it. Returns null when there is no readable database.
+   * Reads Antigravity conversation database metadata (workspace/branch) and, when requested,
+   * token counts from gen_metadata. Returns null when there is no readable database.
    */
-  async function readAgyDatabaseUsage(transcriptPath) {
+  async function readAgyDatabaseInfo(transcriptPath, { needUsage = true } = {}) {
     const brainFolder = path.dirname(path.dirname(path.dirname(transcriptPath)));
     const dir = path.join(path.dirname(path.dirname(brainFolder)), 'conversations');
     const file = `${path.basename(brainFolder)}.db`;
@@ -698,21 +703,32 @@ export function createSessionReader({ fs, sqlite } = {}) {
     try {
       if (!(await fs.exists(path.join(dir, file)))) return null;
       db = await sqlite.open(dir, file);
-      const acc = emptyUsage();
-      const seen = new Set();
-      let turns = 0;
-      let after = -1;
-      for (;;) {
-        const rows = await db.query('SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx LIMIT ?', [after, AGY_PAGE_ROWS]);
-        for (const row of rows) {
-          after = row.idx;
-          try {
-            if (isBytes(row.data)) turns += readAgyGeneration(row.data, `row:${row.idx}`, seen, acc);
-          } catch (_) {}
+      let cwd = null;
+      let branch = null;
+      try {
+        const metaRows = await db.query('SELECT data FROM trajectory_metadata_blob WHERE id = ? LIMIT 1', ['main']);
+        if (metaRows.length > 0 && isBytes(metaRows[0].data)) {
+          ({ cwd, branch } = readAgyTrajectoryMeta(metaRows[0].data));
         }
-        if (rows.length < AGY_PAGE_ROWS) break;
+      } catch (_) {}
+
+      const acc = emptyUsage();
+      let turns = 0;
+      if (needUsage) {
+        const seen = new Set();
+        let after = -1;
+        for (;;) {
+          const rows = await db.query('SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx LIMIT ?', [after, AGY_PAGE_ROWS]);
+          for (const row of rows) {
+            after = row.idx;
+            try {
+              if (isBytes(row.data)) turns += readAgyGeneration(row.data, `row:${row.idx}`, seen, acc);
+            } catch (_) {}
+          }
+          if (rows.length < AGY_PAGE_ROWS) break;
+        }
       }
-      return turns > 0 ? { usage: acc, turns } : null;
+      return { cwd, branch, usage: turns > 0 ? acc : null, turns };
     } catch (_) {
       return null;
     } finally {
@@ -728,9 +744,9 @@ export function createSessionReader({ fs, sqlite } = {}) {
     const id = path.basename(brainFolder);
     const fullPath = path.join(logsDir, 'transcript_full.jsonl');
 
-    let project = null;
+    let cwd = null;
+    let branch = null;
     let firstPrompt = null;
-    let title = null;
     let model = null;
     let startedAt = null;
     let endedAt = null;
@@ -771,13 +787,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
           if (cleaned) firstPrompt = oneLine(cleaned, 100);
         }
       }
-      if (!project) {
-        project = inferProjectFromText(line);
-      }
-      if (!title && o.type === 'PLANNER_RESPONSE' && o.content) {
-        const m = /^Dex\s*·\s*([^\r\n]+?)\s*·\s*(?:waiting|working|done|needs)/m.exec(o.content.trim());
-        if (m) title = m[1].trim();
-        else if (!firstPrompt) firstPrompt = oneLine(o.content, 100);
+      if (!firstPrompt && o.type === 'PLANNER_RESPONSE' && o.content) {
+        firstPrompt = oneLine(o.content, 100);
       }
     };
 
@@ -812,9 +823,12 @@ export function createSessionReader({ fs, sqlite } = {}) {
     });
     startedAt = headTs || firstTs || startedAt;
     endedAt = endedAt || lastTs;
-    if (!fast && finalizeUsage(usageAcc).total === 0) {
-      const stored = await readAgyDatabaseUsage(filePath);
-      if (stored) addUsage(usageAcc, stored.usage);
+    const needUsage = !fast && finalizeUsage(usageAcc).total === 0;
+    const dbInfo = await readAgyDatabaseInfo(filePath, { needUsage });
+    if (dbInfo) {
+      if (dbInfo.cwd) cwd = dbInfo.cwd;
+      if (dbInfo.branch) branch = dbInfo.branch;
+      if (needUsage && dbInfo.usage) addUsage(usageAcc, dbInfo.usage);
     }
 
     const isSubagent = Boolean(step0Sender && !hasUserInput);
@@ -826,11 +840,11 @@ export function createSessionReader({ fs, sqlite } = {}) {
       id,
       shortId: id.slice(0, 8),
       harness: 'agy',
-      project: project || 'unknown',
-      cwd: null,
-      branch: null,
+      project: cwd ? path.basename(cwd) : 'unknown',
+      cwd: cwd || null,
+      branch: branch || null,
       model: model || null,
-      title: title || firstPrompt || id.slice(0, 8),
+      title: firstPrompt || id.slice(0, 8),
       firstPrompt: firstPrompt || '',
       isSubagent,
       parentId: isSubagent ? step0Sender : null,
@@ -1294,7 +1308,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
   }
 
   // Raise when a summary is computed differently, so cached ones are rebuilt.
-  const CACHE_VERSION = 3;
+  const CACHE_VERSION = 4;
 
   async function hydrateStub(stub, cacheObj = null, opts = {}) {
     const cached = cacheObj && cacheObj[stub.path];
@@ -1528,7 +1542,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
 
   function extractAnchorStamp(text) {
     if (!text || typeof text !== 'string') return null;
-    const m = /Dexter anchor\s*\(([^)]+)\)/i.exec(text) || /\bcommit\s+([0-9a-f]{7,12}(?:-dirty)?)\b/i.exec(text);
+    const m = /\bcommit\s+([0-9a-f]{7,12}(?:-dirty)?)\b/i.exec(text);
     return m ? m[1].trim() : null;
   }
 
@@ -1759,7 +1773,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
       harness: 'agy',
       project: sessionSummary.project,
       cwd: sessionSummary.cwd,
-      branch: null,
+      branch: sessionSummary.branch || null,
       title: sessionSummary.title,
       startedAt: sessionSummary.startedAt,
       endedAt: sessionSummary.endedAt,
@@ -1803,11 +1817,6 @@ export function createSessionReader({ fs, sqlite } = {}) {
       if (e.type === 'PLANNER_RESPONSE' || e.type === 'USER_INPUT') closeOpen();
       const stepIdx = typeof e.step_index === 'number' ? e.step_index : i;
       const ts = e.created_at || null;
-
-      if (!meta.project || meta.project === 'unknown') {
-        const inferred = inferProjectFromText(JSON.stringify(e));
-        if (inferred) meta.project = inferred;
-      }
 
       if (e.source === 'SYSTEM_SDK' && e.type === 'EPHEMERAL_MESSAGE') {
         const anchor = extractAnchorStamp(e.content);
@@ -1956,8 +1965,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
     closeOpen();
     ledger.finish();
     if (finalizeUsage(meta.usage).total === 0) {
-      const stored = await readAgyDatabaseUsage(sessionSummary.path);
-      if (stored) {
+      const stored = await readAgyDatabaseInfo(sessionSummary.path, { needUsage: true });
+      if (stored && stored.usage) {
         const name = meta.models[meta.models.length - 1] || 'antigravity';
         meta.usage = { ...stored.usage };
         meta.modelUsage = { [name]: { ...stored.usage, turns: stored.turns } };
@@ -2447,20 +2456,12 @@ export function createSessionReader({ fs, sqlite } = {}) {
 
     let lastCommand = null;
     let openQuestion = null;
-    let lastStatusLine = null;
-
     for (const s of steps) {
       if (s.kind === 'user') {
         openQuestion = null;
         continue;
       }
       if (s.kind !== 'assistant') continue;
-      if (s.text) {
-        const firstLine = s.text.split('\n')[0].trim();
-        if (firstLine.startsWith('Dex · ') || firstLine.startsWith('[Dexter |')) {
-          lastStatusLine = firstLine;
-        }
-      }
       for (const tc of s.tools) {
         if (tc.name === 'bash') {
           lastCommand = {
@@ -2480,8 +2481,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
       touchedFiles: Array.from(touchedMap.values()),
       lastCommand,
       lastError: meta.errors.length > 0 ? meta.errors[meta.errors.length - 1] : null,
-      openQuestion,
-      lastStatusLine
+      openQuestion
     };
 
     return {
@@ -2776,7 +2776,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
       harness: 'pi',
       project: sessionSummary.project,
       cwd: sessionSummary.cwd,
-      branch: null,
+      branch: sessionSummary.branch || null,
       title: sessionSummary.title,
       startedAt: sessionSummary.startedAt,
       endedAt: sessionSummary.endedAt,
@@ -3332,9 +3332,6 @@ export function createSessionReader({ fs, sqlite } = {}) {
       const c = pickup.lastCommand;
       const exitPart = typeof c.exitCode === 'number' ? ` -> exit ${c.exitCode}` : ` (${c.status})`;
       lines.push(`- **Last command [#${c.step}]:** ${c.command}${exitPart}`);
-    }
-    if (pickup.lastStatusLine) {
-      lines.push(`- **Last status:** ${pickup.lastStatusLine}`);
     }
     if (pickup.openQuestion) {
       lines.push(`- **Open question [#${pickup.openQuestion.step}]:** ${pickup.openQuestion.question}`);

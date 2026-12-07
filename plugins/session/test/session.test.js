@@ -222,7 +222,7 @@ describe('session.js (unit + fixture)', () => {
     const env = setupCrunesTest({ cwd: tmp })
     return (async () => {
       try {
-        const p1 = path.join(tmp, '.claude', 'projects', 'c--Users-test-Work-org-bubuu-backend')
+        const p1 = path.join(tmp, '.claude', 'projects', 'c--Users-test-repos-demo')
         fs.mkdirSync(p1, { recursive: true })
         const fOld = path.join(p1, 'aaaaaaaa-1111-1111-1111-111111111111.jsonl')
         const fNew = path.join(p1, 'bbbbbbbb-2222-2222-2222-222222222222.jsonl')
@@ -261,7 +261,7 @@ describe('session.js (unit + fixture)', () => {
 
         const recent = await listSessions({ homeDir: tmp, all: true, sort: 'recent' })
         assert.equal(recent[0].shortId, 'bbbbbbbb')
-        assert.equal(recent[0].project, 'bubuu-backend')
+        assert.equal(recent[0].project, 'demo')
 
         const byTok = await listSessions({ homeDir: tmp, all: true, sort: 'tokens' })
         assert.equal(byTok[0].shortId, 'aaaaaaaa')
@@ -301,11 +301,12 @@ describe('session.js (unit + fixture)', () => {
           content: 'Running bash',
           tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test' } }],
         }),
-        JSON.stringify({ step_index: 2, source: 'SYSTEM_SDK', type: 'EPHEMERAL_MESSAGE', created_at: '2026-11-24T10:00:11Z', content: 'Dexter anchor (abc1234)' }),
+        JSON.stringify({ step_index: 2, source: 'SYSTEM_SDK', type: 'EPHEMERAL_MESSAGE', created_at: '2026-11-24T10:00:11Z', content: 'Anchor commit abc1234' }),
         JSON.stringify({ step_index: 3, type: 'GENERIC', status: 'ERROR', created_at: '2026-11-24T10:00:15Z', content: 'Command exited with code 1\nTest failed' }),
       ].join('\n') + '\n')
 
       const parsed = await parseSession('22222222', { homeDir: tmp, harness: 'agy' })
+      assert.deepEqual(parsed.meta.anchors, ['abc1234'])
       assert.equal(parsed.meta.errors.length, 1)
       assert.equal(parsed.meta.usage.total, 10200)
       const statMd = formatStatMarkdown(parsed)
@@ -1183,6 +1184,46 @@ describe('session.rune.js (--home)', () => {
       assert.equal(parsed.items[0].shortId, 'play-1')
       assert.equal(parsed.items[0].title, 'pi scan prompt')
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('reads Antigravity project/cwd/branch from trajectory_metadata_blob and ignores transcript text heuristics', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-agymeta-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const writeAgy = (id, blobBytes, promptText) => {
+        const logsDir = path.join(tmp, '.gemini', 'antigravity', 'brain', id, '.system_generated', 'logs')
+        fs.mkdirSync(logsDir, { recursive: true })
+        fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), [
+          JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-07T08:00:00Z', content: promptText }),
+          JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-07T08:00:01Z', content: 'Dex · fakeproj › step · done\nReply' }),
+        ].join('\n') + '\n')
+        const convDir = path.join(tmp, '.gemini', 'antigravity', 'conversations')
+        fs.mkdirSync(convDir, { recursive: true })
+        const db = new DatabaseSync(path.join(convDir, `${id}.db`))
+        db.exec('PRAGMA journal_mode = DELETE; CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB); CREATE TABLE gen_metadata (idx INTEGER, data BLOB, size INTEGER);')
+        db.prepare('INSERT INTO trajectory_metadata_blob VALUES (?, ?)').run('main', blobBytes)
+        db.close()
+      }
+
+      const wsId = 'aaaaaaaa-1111-2222-3333-444444444444'
+      const outId = 'bbbbbbbb-1111-2222-3333-444444444444'
+      writeAgy(wsId, proto([[1, proto([[1, 'file:///c:/repos/alpha'], [4, 'feat/demo']])], [7, 'file:///c%3A/repos/alpha']]), 'Work on alpha')
+      writeAgy(outId, proto([[7, 'outside-of-project']]), 'No workspace here')
+
+      const list = await listSessions({ homeDir: tmp, all: true, harness: 'agy', fast: true, noCache: true })
+      const wsItem = list.find(s => s.id === wsId)
+      const outItem = list.find(s => s.id === outId)
+      assert.equal(wsItem.project, 'alpha')
+      assert.equal(wsItem.cwd, 'c:/repos/alpha')
+      assert.equal(wsItem.branch, 'feat/demo')
+      assert.equal(wsItem.title, 'Work on alpha')
+      assert.equal(outItem.project, 'unknown')
+      assert.equal(outItem.cwd, null)
+      assert.equal(outItem.title, 'No workspace here')
+    } finally {
+      await env.cleanup()
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
