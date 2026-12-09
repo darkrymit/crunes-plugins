@@ -1,1 +1,12 @@
+# local overrides (machine-specific, never commit)
+config.local.json
 project.local.json
+
+# run logs
+logs/
+
+# local caches, databases, schema cache and job logs (gitignored by default)
+caches/
+schemas/
+sqlite/
+jobs/
