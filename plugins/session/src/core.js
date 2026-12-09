@@ -2315,7 +2315,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
           flushStreak();
           continue;
         }
-        const sig = `${tc.name}(${tc.target})`;
+        // The full command, not the 72-character target: long commands sharing a prefix are not a repeat.
+        const sig = `${tc.name}(${tc.command ?? tc.target})`;
         if (currentStreak && currentStreak.signature === sig) {
           currentStreak.endStep = tc.step;
           currentStreak.count++;
@@ -3150,7 +3151,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
     }
     if (meta.loops.length > 0) {
       const topLoops = [...meta.loops].sort((a, b) => b.count - a.count).slice(0, 8);
-      const loopStr = topLoops.map(l => `${l.signature} ×${l.count} [${stepLabel(l.startStep, l.endStep)}]`).join(', ');
+      const loopStr = topLoops.map(l => `${l.tool}(${l.target}) ×${l.count} [${stepLabel(l.startStep, l.endStep)}]`).join(', ');
       const moreLoops = meta.loops.length > 8 ? `, +${meta.loops.length - 8} more` : '';
       flagParts.push(`${meta.loops.length} loop(s) (${loopStr}${moreLoops})`);
     }

@@ -193,6 +193,27 @@ describe('session.js (unit + fixture)', () => {
     }
   })
 
+  it('flags a loop only when the full command repeats, not a shared long prefix', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-loops-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const prefix = 'python3 - << EOF\nfrom bridge_io import request_with_failover\nimport json\nfiles = ['
+      const file = path.join(tmp, 'loops.jsonl')
+      fs.writeFileSync(file, [
+        { responseId: 'r_1', user: 'go', model: 'ok', commands: [{ command: `${prefix}"a.md"]`, output: '' }] },
+        { responseId: 'r_2', user: 'Allow', model: '', commands: [{ command: `${prefix}"b.md"]`, output: '' }] },
+        { responseId: 'r_3', user: 'Allow', model: '', commands: [{ command: 'python3 bridge_io.py probe', output: '' }] },
+        { responseId: 'r_4', user: 'Allow', model: '', commands: [{ command: 'python3 bridge_io.py probe', output: '' }] },
+      ].map(t => JSON.stringify({ type: 'gemini_turn', chatId: 'loops', timestamp: '2026-11-28T15:00:00.000Z', ...t })).join('\n') + '\n')
+      const parsed = await parseSession(file)
+      assert.deepEqual(parsed.meta.loops.map(l => [l.target, l.count]), [['"python3 bridge_io.py probe"', 2]])
+      assert.match(formatDigestMarkdown(parsed, { format: 'compact' }), /1 loop\(s\) \(bash\("python3 bridge_io\.py probe"\) ×2/)
+    } finally {
+      await env.cleanup()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('shows when a cached Gemini chat was fetched next to its last turn', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-gemini-fetch-'))
     const env = setupCrunesTest({ cwd: tmp })
