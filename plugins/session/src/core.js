@@ -2883,8 +2883,11 @@ export function createSessionReader({ fs, sqlite } = {}) {
     return finalizeParsedSession(meta, steps, sessionSummary);
   }
 
-  // Shortcut: bridge commands and Run Command banners stay as text inside model turns; upgrade: digest needs
-  // tool lines for Gemini chats → parse them from the hNvQHb payload in scripts/gemini-fetch.mjs.
+  // Gemini asks before every command with a "Run Command" card; the reply "Allow" carries no intent, so it is
+  // dropped and the command shows as a tool line in the turn that ran it. "Don't allow" stays, named after the
+  // card it refused. Only an unanswered last card stays as text.
+  const GEMINI_CARD_TEXT = /^Are you sure you want to proceed with this action\?\s*(?:https?:\/\/googleusercontent\.com\/action_card_content\/\S+)?\s*$/;
+
   async function parseGeminiTranscript(sessionSummary, keep) {
     const meta = {
       id: sessionSummary.id,
@@ -2913,33 +2916,51 @@ export function createSessionReader({ fs, sqlite } = {}) {
       loops: []
     };
 
+    const turns = [];
+    for await (const e of readRecords(sessionSummary.path)) {
+      if (e.type === 'gemini_turn') turns.push(e);
+    }
+
     const steps = [];
     let stepCounter = 0;
-    for await (const e of readRecords(sessionSummary.path)) {
-      if (e.type !== 'gemini_turn') continue;
+    turns.forEach((e, i) => {
       const ts = e.timestamp || null;
-      steps.push({
-        index: stepCounter++,
-        kind: 'user',
-        timestamp: ts,
-        text: String(e.user || ''),
-        rawContent: String(e.user || ''),
-        tools: [],
-        truncated: false
+      const user = String(e.user || '');
+      const prevCard = turns[i - 1]?.card;
+      if (user !== 'Allow') {
+        const text = user === "Don't allow" && prevCard ? `Don't allow: ${oneLine(prevCard.detail, 120)}` : user;
+        steps.push({ index: stepCounter++, kind: 'user', timestamp: ts, text, rawContent: text, tools: [], truncated: false });
+        slimStep(steps[steps.length - 1], keep);
+      }
+
+      const idx = stepCounter;
+      const tools = (Array.isArray(e.commands) ? e.commands : []).map((c) => {
+        const norm = normalizeToolCall('run_command', { command: c.command }, null);
+        norm.step = idx;
+        norm.resultStep = idx;
+        norm.truncated = false;
+        applyResultToToolCall(norm, c.output, false);
+        meta.toolCounts[norm.name] = (meta.toolCounts[norm.name] || 0) + 1;
+        return norm;
       });
-      slimStep(steps[steps.length - 1], keep);
+      let text = String(e.model || '');
+      if (GEMINI_CARD_TEXT.test(text)) {
+        text = i === turns.length - 1 && e.card ? `Waiting on approval: ${e.card.title}: ${oneLine(e.card.detail, 120)}` : '';
+      }
+      if (!text && tools.length === 0) return;
+      stepCounter++;
       steps.push({
-        index: stepCounter++,
+        index: idx,
         kind: 'assistant',
         timestamp: ts,
         endTimestamp: ts,
-        text: String(e.model || ''),
+        text,
         thinking: '',
         usage: emptyUsage(),
-        tools: [],
+        tools,
         truncated: false
       });
-    }
+    });
 
     meta.stepCount = steps.length;
     return finalizeParsedSession(meta, steps, sessionSummary);

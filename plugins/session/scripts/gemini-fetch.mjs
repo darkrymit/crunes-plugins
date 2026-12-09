@@ -47,7 +47,16 @@ export function parseHistoryPage(body) {
     const timestamp = Array.isArray(ts) && typeof ts[0] === 'number'
       ? new Date(ts[0] * 1000 + Math.floor((ts[1] || 0) / 1e6)).toISOString()
       : null
-    return { responseId, user, model, timestamp }
+    // Optional parts, absent on plain chat turns, so a missing one is not an error: the [command, output] pairs
+    // Gemini ran in this turn, and the "Run Command" card asking to run the next one (title, then description,
+    // code and Cwd in one text).
+    const commands = (Array.isArray(t?.[3]?.[4]) ? t[3][4] : [])
+      .map((s) => s?.[12]?.[12])
+      .filter((p) => Array.isArray(p) && typeof p[0] === 'string')
+      .map(([command, output]) => ({ command, output: typeof output === 'string' ? output : '' }))
+    const c = t?.[3]?.[0]?.[0]?.[12]?.[34]?.[0]?.[1]?.['154']
+    const card = typeof c?.[1] === 'string' ? { title: c[1], detail: String(c?.[11]?.[0]?.[2] || '') } : null
+    return { responseId, user, model, timestamp, commands, card }
   })
   const cursor = typeof inner[1] === 'string' && inner[1] ? inner[1] : null
   return { turns, cursor }

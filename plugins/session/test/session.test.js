@@ -137,6 +137,19 @@ describe('session.js (unit + fixture)', () => {
     const noPrompt = [['c_abc123', 'r_3'], ['c_abc123', 'r_x', 'rc_x'], [[], 2], [[['rc_r_3', ['unprompted reply']]]], [1, 0]]
     assert.deepEqual(parseHistoryPage(page([noPrompt], null)).turns.map(t => [t.responseId, t.user, t.model]), [['r_3', '', 'unprompted reply']])
     assert.throws(() => parseHistoryPage(page([[['c_abc123', 'r_9']]], null)), /unexpected turn shape/)
+    assert.deepEqual(turns[0].commands, [])
+    assert.equal(turns[0].card, null)
+
+    // A tool turn: the command run after "Allow" with its output, and the card asking for the next command.
+    const step = (pair) => { const s = []; s[12] = []; if (pair) s[12][12] = pair; return s }
+    const resp = ['rc_r_5', ['Are you sure you want to proceed with this action?']]
+    resp[12] = []
+    resp[12][34] = [[['http://card'], { 154: [null, 'Run Command', 'flagged', null, null, null, null, null, null, 1, null, [['terminal', 'Command', 'Open REPL\n\n```\nnode -i\n```\n- Cwd: /w']]] }]]
+    const reply = [[resp]]
+    reply[4] = [step(null), step(['ls -la', 'total 0'])]
+    const [toolTurn] = parseHistoryPage(page([[['c_abc123', 'r_5'], ['c_abc123', 'r_x', 'rc_x'], [['Allow'], 2], reply, [2, 0]]], null)).turns
+    assert.deepEqual(toolTurn.commands, [{ command: 'ls -la', output: 'total 0' }])
+    assert.deepEqual(toolTurn.card, { title: 'Run Command', detail: 'Open REPL\n\n```\nnode -i\n```\n- Cwd: /w' })
     assert.equal(parseChatId('https://gemini.google.com/u/1/app/424d3457b65605f3?hl=en'), '424d3457b65605f3')
     assert.equal(parseChatId('not a chat'), null)
   })
@@ -148,14 +161,19 @@ describe('session.js (unit + fixture)', () => {
       const file = path.join(tmp, 'abc123.jsonl')
       fs.writeFileSync(file, [
         { responseId: 'r_1', timestamp: '2026-11-28T15:00:00.000Z', user: 'Plan the demo deploy', model: 'Here is the demo deploy plan' },
-        { responseId: 'r_2', timestamp: '2026-11-28T15:05:00.000Z', user: 'Allow', model: '' },
+        { responseId: 'r_2', timestamp: '2026-11-28T15:05:00.000Z', user: 'Allow', model: '', card: { title: 'Run Command', detail: 'List files' } },
+        { responseId: 'r_3', timestamp: '2026-11-28T15:06:00.000Z', user: 'Allow', model: 'Are you sure you want to proceed with this action?\n\nhttp://googleusercontent.com/action_card_content/abc', commands: [{ command: 'ls -la', output: 'total 0' }], card: { title: 'Run Command', detail: 'Delete build\n\n```\nrm -rf build\n```' } },
+        { responseId: 'r_4', timestamp: '2026-11-28T15:07:00.000Z', user: "Don't allow", model: 'Are you sure you want to proceed with this action?\n\nhttp://googleusercontent.com/action_card_content/def', card: { title: 'Run Command', detail: 'Push main' } },
       ].map(t => JSON.stringify({ type: 'gemini_turn', chatId: 'abc123', ...t })).join('\n') + '\n')
 
       const parsed = await parseSession(file)
       assert.equal(parsed.meta.harness, 'gemini')
       assert.equal(parsed.meta.id, 'abc123')
       const digest = formatDigestMarkdown(parsed, { format: 'compact' })
-      assert.match(digest, /Plan the demo deploy[\s\S]*Here is the demo deploy plan[\s\S]*Allow/)
+      assert.match(digest, /Plan the demo deploy[\s\S]*Here is the demo deploy plan/)
+      assert.doesNotMatch(digest, /\bAllow\b(?!:)|Are you sure/)
+      assert.match(digest, /Don't allow: Delete build[\s\S]*Waiting on approval: Run Command: Push main/)
+      assert.match(formatDigestMarkdown(parsed, { format: 'standard' }), /bash[\s\S]*ls -la/)
       const inspected = await formatInspectMarkdown(parsed, '1', { format: 'extended' })
       assert.match(inspected, /Here is the demo deploy plan/)
 
