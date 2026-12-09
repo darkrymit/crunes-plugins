@@ -56,16 +56,19 @@ plugins/<plugin-name>/runes/<rune>/    (multi-rune plugin: same {src,test}/ per 
 - **DOGFOOD CHECK RUNE** — Run `crunes -p run check` (or `crunes -p run check --only <plugin>`) directly inside `crunes-plugins/` to validate `marketplace.json`, all plugin manifests, file paths, JS syntax, and all `plugins/*/test/*.test.js` + `plugins/*/runes/*/test/*.test.js` suites.
 - **REUSE EXISTING TEST SETUPS FIRST** — Before creating any new testing directory or configuration, review the existing test setups (e.g., look at directories under `scratch/` at the monorepo root) to check if there is an existing project that is suitable to reuse.
 - **FREEDOM TO CREATE NEW SANDBOXES** — If no existing environment matches your requirements, you have full freedom to create any necessary temporary directories (typically inside `scratch/` or a scratch directory) and write any configuration files (like `.crunes/config.json`) to properly manual test the target plugin's runes.
-- **Local Integration Testing:**
-  1. Navigate to your selected or newly created test directory.
-  2. Register the local plugin path in the test project's `.crunes/config.json`:
+- **Local Integration Testing:** run a plugin's rune from this checkout, without publishing it or touching the global plugin store:
+  1. In a scratch folder, write `.crunes/config.json` with the rune's absolute entry path (on Windows `C:/...`, not `/c/...`) and the permissions it needs:
      ```json
      {
-       "plugins": {
-         "local-testing": {
-           "path": "relative/or/absolute/path/to/crunes-plugins/plugins/<plugin-name>"
+       "runes": {
+         "<rune-name>": {
+           "run": {
+             "command": "<abs>/crunes-plugins/plugins/<plugin-name>/src/index.rune.js",
+             "permissions": { "allow": ["fs.read:**"] }
+           }
          }
        }
      }
      ```
-  3. Execute via the local CLI: `node path/to/crunes-cli/dist/cli.js -p run local-testing:<rune-name>`.
+  2. Run it with the plugin folder as the project root, so the rune's relative imports stay inside it, and the scratch folder as the config directory:
+     `node <abs>/crunes-cli/dist/cli.js --cwd <abs>/crunes-plugins/plugins/<plugin-name> --ccd <scratch> -p run <rune-name> ...`
