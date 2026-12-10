@@ -3,6 +3,8 @@
 
 export const WORKERS_DIR = '~/.worker/workers'
 export const FOLDER_GLOB = '*/worker.mjs'
+// The model a new worker starts on unless `new --model` names another; each worker.mjs owns its model after that.
+export const DEFAULT_MODEL = 'qwen4:35b-a3b'
 
 export function validateName(name) {
   const clean = String(name ?? '').trim()
@@ -37,7 +39,15 @@ export function findWorker(paths, name) {
   return found
 }
 
-export function starterProfileSource(name) {
+export function validateModel(model) {
+  const clean = String(model ?? '').trim()
+  if (!/^[a-zA-Z0-9._:/-]+$/.test(clean)) {
+    throw new Error(`invalid model "${clean}": use letters, digits, . _ : / or -`)
+  }
+  return clean
+}
+
+export function starterProfileSource(name, model = DEFAULT_MODEL) {
   return [
     `// Worker: ${validateName(name)}`,
     'export default function ({ prompt, session }) {',
@@ -45,7 +55,7 @@ export function starterProfileSource(name) {
     "    '-p',",
     "    ...(session ? ['--session-id', session] : ['--no-session']),",
     "    '--provider', 'ollama',",
-    "    '--model', 'qwen3.6:35b-a3b-coding-t',",
+    `    '--model', '${validateModel(model)}',`,
     '    prompt,',
     '  ]',
     "  return { cmd: 'pi', args }",

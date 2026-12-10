@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  DEFAULT_MODEL,
   findWorker,
   listWorkers,
   runnerCommand,
@@ -38,6 +39,10 @@ describe('worker.js (pure unit)', () => {
 
   it('scaffolds a starter profile and encodes payloads safely', () => {
     assert.match(starterProfileSource('lex'), /export default function/)
+    assert.match(starterProfileSource('lex'), new RegExp(`'--model', '${DEFAULT_MODEL}'`))
+    assert.equal(DEFAULT_MODEL, 'qwen4:35b-a3b')
+    assert.match(starterProfileSource('lex', 'llama3.2:3b'), /'--model', 'llama3\.2:3b'/)
+    assert.throws(() => starterProfileSource('lex', "x', evil"), /invalid model/)
     const cmd = runnerCommand({
       scriptPath: 'C:/p q/src/runner.mjs',
       profileFile: '~/.worker/workers/lex/worker.mjs',
@@ -89,7 +94,8 @@ describe('worker.rune.js (E2E isolate)', () => {
       const runW = args => runCrunes(workDir, ['-p', 'run', 'worker', ...args], env)
 
       assert.match(runW(['list']), /no workers/)
-      assert.match(runW(['new', 'mock']), /created mock -> ~\/\.worker\/workers\/mock\/worker\.mjs/)
+      assert.match(runW(['new', 'mock']), /created mock on qwen4:35b-a3b -> ~\/\.worker\/workers\/mock\/worker\.mjs/)
+      assert.match(runW(['new', 'other', '--model', 'llama3.2:3b']), /created other on llama3\.2:3b -> /)
       assert.match(runW(['list']), /mock\s+~\/\.worker\/workers\/mock\/worker\.mjs/)
 
       // A worker dropped in as a folder runs as-is.

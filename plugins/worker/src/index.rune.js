@@ -1,11 +1,13 @@
 import { fs, rune, section, shell } from '@utils'
 import {
+  DEFAULT_MODEL,
   FOLDER_GLOB,
   WORKERS_DIR,
   findWorker,
   listWorkers,
   runnerCommand,
   starterProfileSource,
+  validateModel,
   validateName,
   workerFile,
 } from './worker.js'
@@ -24,6 +26,7 @@ export function args(b) {
     .option('-h, --help', 'Show help')
     .command('new', 'Scaffold a worker folder with a starter worker.mjs', c => {
       c.positional('<name>', 'Worker name (e.g. lex, rex)')
+       .option('-m, --model <model>', 'Model the starter worker.mjs runs on', DEFAULT_MODEL)
     })
     .command('list', 'List workers in ~/.worker/workers', c => {
       c.option('--json', 'Print JSON', false)
@@ -45,8 +48,9 @@ export async function run(parsed) {
     const file = workerFile(name)
     if (await fs.exists(file)) throw new Error(`worker "${name}" already exists (${file})`)
     await fs.mkdir(`${WORKERS_DIR}/${name}`)
-    await fs.write(file, starterProfileSource(name))
-    return out('new', `created ${name} -> ${file}`, { worker: { name, file } })
+    const model = validateModel(parsed.model ?? DEFAULT_MODEL)
+    await fs.write(file, starterProfileSource(name, model))
+    return out('new', `created ${name} on ${model} -> ${file}`, { worker: { name, file, model } })
   }
 
   if (cmd === 'list') {
