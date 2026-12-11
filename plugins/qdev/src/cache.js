@@ -6,9 +6,8 @@ export async function runCacheList(baseUrl) {
   if (!Array.isArray(caches) || caches.length === 0) {
     return section.create('qdev-cache', { type: 'markdown', content: 'No caches found.' })
   }
-  const maxLen = Math.max(...caches.map(c => (c.name ?? '').length))
-  const lines = caches.map(c => `${(c.name ?? '').padEnd(maxLen)}  ${c.size ?? 0} keys`)
-  return section.create('qdev-cache', { type: 'markdown', content: '```\n' + lines.join('\n') + '\n```' })
+  const pairs = caches.map(c => [c.name ?? '', `${c.size ?? 0} keys`])
+  return section.create('qdev-cache', { type: 'kv', pairs })
 }
 
 export async function runCacheKeys(args, baseUrl) {

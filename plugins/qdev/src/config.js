@@ -50,25 +50,31 @@ export async function runConfigList(args, baseUrl) {
 
   const redactor = buildRedactor(vars)
   let redactedCount = 0
-  const maxKeyLen = Math.min(60, Math.max(...filtered.map(([k]) => k.length)))
-  const lines = filtered.map(([k, v]) => {
+  const pairs = filtered.map(([k, v]) => {
     let shown = String(v)
     if (forceRedact) { shown = marker('forced'); redactedCount++ }
     else if (!reveal) {
       const reason = redactor.reason(k, v)
       if (reason) { shown = marker(reason); redactedCount++ }
     }
-    return `${k.padEnd(maxKeyLen)}  ${shown}`
+    return [k, shown]
   })
   const notice = forceRedact
-    ? `🔒 All ${filtered.length} values force-redacted (\`--redact\`).\n\n`
+    ? `🔒 All ${filtered.length} values force-redacted (\`--redact\`).`
     : redactedCount > 0
       ? (revealLocked(vars, 'list')
-          ? `🔒 ${redactedCount} of ${filtered.length} values redacted as secret-looking.\n\n`
-          : `🔒 ${redactedCount} of ${filtered.length} values redacted as secret-looking. Re-run with \`--reveal\` to show plaintext.\n\n`)
+          ? `🔒 ${redactedCount} of ${filtered.length} values redacted as secret-looking.`
+          : `🔒 ${redactedCount} of ${filtered.length} values redacted as secret-looking. Re-run with \`--reveal\` to show plaintext.`)
       : ''
-  const header = args.grep ? `Showing ${filtered.length} of ${entries.length} entries matching "${args.grep}"\n\n` : ''
-  return section.create('qdev-config', { type: 'markdown', content: notice + header + '```\n' + lines.join('\n') + '\n```' })
+  const header = args.grep ? `Showing ${filtered.length} of ${entries.length} entries matching "${args.grep}"` : ''
+  const banner = [notice, header].filter(Boolean).join('\n\n')
+  if (banner) {
+    return [
+      section.create('qdev-config-info', { type: 'markdown', content: banner }),
+      section.create('qdev-config', { type: 'kv', pairs }),
+    ]
+  }
+  return section.create('qdev-config', { type: 'kv', pairs })
 }
 
 export async function runConfigGet(args, baseUrl) {

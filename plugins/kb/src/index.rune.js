@@ -498,8 +498,9 @@ export async function run(args) {
           if (emitted.has(link.doc.ref)) continue
           emitted.add(link.doc.ref)
           out.push(section.create(link.doc.ref, {
-            type: 'markdown',
-            content: md.codeBlock(await renderBrief(link.doc)),
+            type: 'code',
+            content: await renderBrief(link.doc),
+            lang: 'markdown',
           }, { title: link.doc.title || link.doc.ref }))
         }
       }

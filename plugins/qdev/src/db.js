@@ -35,5 +35,5 @@ export async function runDbSql(args, baseUrl) {
   if (!Array.isArray(rows) || rows.length === 0) {
     return section.create('qdev-db', { type: 'markdown', content: 'Query returned no rows.' })
   }
-  return section.create('qdev-db', { type: 'markdown', content: '```json\n' + JSON.stringify(rows, null, 2) + '\n```' })
+  return section.create('qdev-db', { type: 'json', value: rows })
 }
