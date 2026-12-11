@@ -162,21 +162,32 @@ export async function run(parsed) {
       return [section.create('session', { type: 'markdown', content: `No matching sessions found.${skipNote}`, sessions: [] })]
     }
 
-    const lines = items.map(s => {
-      const hBadge = s.harness === 'claude' ? 'claude' : s.harness === 'codex' ? 'codex ' : s.harness === 'gemini' ? 'gemini' : s.harness === 'pi' ? 'pi    ' : 'agy   '
-      const projBadge = (s.project || 'unknown').padEnd(14).slice(0, 14)
-      const ageBadge = fmtAge(s.endedMs || s.mtimeMs).padStart(7)
-      const durBadge = fmtDuration(s.durationMs || 0).padStart(6)
-      const tokBadge = fmtTok(s.usage).padEnd(25)
+    const rows = items.map(s => {
       const subPrefix = s.isSubagent ? `[sub<-${(s.parentId || '').slice(0, 6)}] ` : ''
       const title = s.title || s.firstPrompt || ''
-      // A cached Gemini chat's age is its last turn; the fetch age says how old the copy itself is.
       const fetchedMs = s.harness === 'gemini' && s.fetchedAt ? Date.parse(s.fetchedAt) : NaN
       const fetchNote = Number.isNaN(fetchedMs) ? '' : `[fetched ${fmtAge(fetchedMs)}] `
-      return `${s.shortId}  ${hBadge}  ${projBadge}  ${ageBadge}  ${durBadge}  ${tokBadge}  ${subPrefix}${fetchNote}${title}`
+      return [
+        s.shortId,
+        s.harness,
+        s.project || 'unknown',
+        fmtAge(s.endedMs || s.mtimeMs),
+        fmtDuration(s.durationMs || 0),
+        fmtTok(s.usage),
+        `${subPrefix}${fetchNote}${title}`,
+      ]
     })
 
-    return [section.create('session', { type: 'markdown', content: lines.join('\n') + skipNote, sessions: items })]
+    const out = [section.create('session', {
+      type: 'table',
+      columns: ['ID', 'Harness', 'Project', 'Age', 'Dur', 'Tokens', 'Title'],
+      rows,
+      sessions: items,
+    })]
+    if (skipNote) {
+      out.push(section.create('session-skipped', { type: 'text', content: skipNote.trim() }))
+    }
+    return out
   }
 
   if (cmd === 'search') {

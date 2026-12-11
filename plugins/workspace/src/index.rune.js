@@ -79,8 +79,10 @@ async function runList() {
     }
     rows.push([md.code(item.slug), md.code(item.branch), st ? 'dirty' : 'clean', note])
   }
-  const content = rows.length ? md.table(['Slug', 'Branch', 'State', 'Note'], rows) : '_No active workspaces._'
-  return section.create('workspaces', { type: 'markdown', content }, { title: 'Workspaces' })
+  if (!rows.length) {
+    return section.create('workspaces', { type: 'markdown', content: '_No active workspaces._' }, { title: 'Workspaces' })
+  }
+  return section.create('workspaces', { type: 'table', columns: ['Slug', 'Branch', 'State', 'Note'], rows }, { title: 'Workspaces' })
 }
 
 async function runNew(rawSlug, branch, fromRef) {
@@ -111,7 +113,7 @@ async function runNew(rawSlug, branch, fromRef) {
 
     const bullets = [`Created ${md.code(dir)} on ${md.code(branch)} (base: ${md.code(baseRef)})`]
     if (hookOut) bullets.push(`${md.code(setupRune)}: ${hookOut}`)
-    return section.create('workspace-new', { type: 'markdown', content: md.ul(bullets) }, { title: `Workspace: ${slug}` })
+    return section.create('workspace-new', { type: 'list', items: bullets }, { title: `Workspace: ${slug}` })
   } catch (err) {
     if (await hasLocalRune(setupRune)) {
       await rune.exec(setupRune, ['teardown', '--slug', slug, '--dir', dir]).catch(() => {})

@@ -32,13 +32,17 @@ export async function run(parsed) {
     return rune.helpSection()
   }
 
-  const content = parsed.json
-    ? JSON.stringify(rows, null, 2)
-    : rows.map(r => [r.id, r.type, r.status, r.detail].join('\t')).join('\n')
-
   if (rows.some(r => r.status === 'error' || r.status === 'unstable')) {
+    const content = parsed.json
+      ? JSON.stringify(rows, null, 2)
+      : rows.map(r => [r.id, r.type, r.status, r.detail].join('\t')).join('\n')
     throw new Error(content)
   }
 
+  if (parsed.json) {
+    return [section.create(`source:${cmd}`, { type: 'json', value: rows })]
+  }
+
+  const content = rows.map(r => [r.id, r.type, r.status, r.detail].join('\t')).join('\n')
   return [section.create(`source:${cmd}`, { type: 'markdown', content, rows })]
 }

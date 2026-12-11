@@ -143,7 +143,7 @@ export async function run(parsed) {
     if (cmd === 'info') {
       const b = await infoBucket(reg, parsed.id)
       if (parsed.json) {
-        return [section.create('bucket:info', { type: 'markdown', content: JSON.stringify(b, null, 2), bucket: b })]
+        return [section.create('bucket:info', { type: 'json', value: b })]
       }
       const lines = [row(b)]
       if (b.readme && b.readme.summary) lines.push(`  ${b.readme.summary}`)
@@ -168,7 +168,7 @@ export async function run(parsed) {
       const query = Array.isArray(parsed.words) ? parsed.words.join(' ') : String(parsed.words || '')
       const hits = await searchBuckets(reg, query, Number(parsed.limit) || 20, labels)
       if (parsed.json) {
-        return [section.create('bucket:find', { type: 'markdown', content: JSON.stringify(hits, null, 2), buckets: hits })]
+        return [section.create('bucket:find', { type: 'json', value: hits })]
       }
       if (!hits.length) throw new Error('no matching buckets')
       const lines = []
@@ -182,7 +182,7 @@ export async function run(parsed) {
     if (cmd === 'list') {
       const rows = await listBuckets(reg, labels)
       if (parsed.json) {
-        return [section.create('bucket:list', { type: 'markdown', content: JSON.stringify(rows, null, 2), buckets: rows })]
+        return [section.create('bucket:list', { type: 'json', value: rows })]
       }
       return [section.create('bucket:list', { type: 'markdown', content: rows.map(row).join('\n') || 'no buckets', buckets: rows })]
     }
@@ -199,9 +199,10 @@ export async function run(parsed) {
 
     if (cmd === 'label list') {
       const counts = labelCounts(reg)
-      const content = parsed.json
-        ? JSON.stringify(counts, null, 2)
-        : counts.map(c => `${c.label}  ${c.count}`).join('\n') || 'no labels'
+      if (parsed.json) {
+        return [section.create('bucket:label', { type: 'json', value: counts })]
+      }
+      const content = counts.map(c => `${c.label}  ${c.count}`).join('\n') || 'no labels'
       return [section.create('bucket:label', { type: 'markdown', content, counts })]
     }
 

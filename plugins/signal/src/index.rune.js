@@ -80,7 +80,7 @@ export async function run(parsed) {
 
   if (cmd === 'list') {
     const rows = await withRegistry(async reg => listSignals(reg, { prefix: parsed.prefix, now: Date.now() }))
-    if (parsed.json) return out('list', JSON.stringify(rows, null, 2), { signals: rows })
+    if (parsed.json) return [section.create('signal:list', { type: 'json', value: rows })]
     const lines = rows.map(s => `${s.name}  fires in ${formatDuration(s.remainingMs)}  ${shellQuote(s.cmd)}`)
     return out('list', lines.join('\n') || 'no armed signals', { signals: rows })
   }

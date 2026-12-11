@@ -4,7 +4,7 @@ import { devMcpCall } from './transport.js'
 export async function runGraphqlSchema(baseUrl) {
   const data = await devMcpCall(baseUrl, 'quarkus-smallrye-graphql_getGraphQLSchema')
   const schema = typeof data === 'string' ? data : JSON.stringify(data, null, 2)
-  return section.create('qdev-graphql-schema', { type: 'markdown', content: '```graphql\n' + schema + '\n```' })
+  return section.create('qdev-graphql-schema', { type: 'code', content: schema, lang: 'graphql' })
 }
 
 export async function runGraphqlQuery(args, baseUrl) {
@@ -23,5 +23,5 @@ export async function runGraphqlQuery(args, baseUrl) {
     const msgs = json.errors.map(e => e.message).join('\n')
     return section.create('qdev-graphql', { type: 'markdown', content: `**[GraphQL Errors]**\n\`\`\`\n${msgs}\n\`\`\`` })
   }
-  return section.create('qdev-graphql', { type: 'markdown', content: '```json\n' + JSON.stringify(json.data, null, 2) + '\n```' })
+  return section.create('qdev-graphql', { type: 'json', value: json.data })
 }
