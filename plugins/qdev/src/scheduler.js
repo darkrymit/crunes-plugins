@@ -16,10 +16,11 @@ export async function runSchedulerList(baseUrl) {
     const state = data?.schedulerRunning ? '(scheduler running, no jobs)' : '(scheduler stopped)'
     return section.create('qdev-scheduler', { type: 'markdown', content: `No scheduled jobs found. ${state}` })
   }
-  const maxIdLen = Math.max(...rows.map(r => r.identity.length))
-  const maxExprLen = Math.max(...rows.map(r => r.expr.length))
-  const lines = rows.map(r => `${r.identity.padEnd(maxIdLen)}  ${r.expr.padEnd(maxExprLen)}  ${r.running}`)
-  return section.create('qdev-scheduler', { type: 'markdown', content: '```\n' + lines.join('\n') + '\n```' })
+  return section.create('qdev-scheduler', {
+    type: 'table',
+    columns: ['Job', 'Schedule', 'State'],
+    rows: rows.map(r => [r.identity, r.expr, r.running.trim()]),
+  })
 }
 
 export async function runSchedulerRun(args, baseUrl) {

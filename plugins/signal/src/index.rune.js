@@ -100,7 +100,7 @@ export async function run(parsed) {
 
   if (cmd === 'list') {
     const rows = listSignals(await readArmed(now), { prefix: parsed.prefix, now })
-    if (parsed.json) return out('list', JSON.stringify(rows, null, 2), { signals: rows })
+    if (parsed.json) return [section.create('signal:list', { type: 'json', value: rows })]
     const lines = rows.map(s => `${s.name}  fires in ${formatDuration(s.remainingMs)}  ${shellQuote(s.cmd)}`)
     return out('list', lines.join('\n') || 'no armed signals', { signals: rows })
   }
