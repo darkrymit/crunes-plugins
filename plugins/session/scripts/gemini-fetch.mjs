@@ -38,7 +38,12 @@ export function parseHistoryPage(body) {
     const responseId = t?.[0]?.[1]
     // A turn Gemini produced without a user prompt carries an empty user-part list.
     const userParts = t?.[2]?.[0]
-    const user = Array.isArray(userParts) && userParts.length === 0 ? '' : userParts?.[0]
+    // Files sent without text: the text is null and the file names sit deeper in the same list.
+    const files = userParts?.[0] === null && Array.isArray(userParts[4])
+      ? userParts[4].flatMap((g) => (Array.isArray(g?.[4]) ? g[4] : [])).map((f) => f?.[2]).filter((n) => typeof n === 'string')
+      : []
+    const user = Array.isArray(userParts) && userParts.length === 0 ? ''
+      : files.length ? files.map((n) => `[file: ${n}]`).join(' ') : userParts?.[0]
     const model = t?.[3]?.[0]?.[0]?.[1]?.[0]
     const ts = t?.[4]
     if (typeof responseId !== 'string' || typeof user !== 'string' || typeof model !== 'string') {

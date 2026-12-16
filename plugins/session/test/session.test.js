@@ -136,6 +136,8 @@ describe('session.js (unit + fixture)', () => {
     assert.equal(parseHistoryPage(page([turn('r_0', 'a', 'b', 1)], '')).cursor, null)
     const noPrompt = [['c_abc123', 'r_3'], ['c_abc123', 'r_x', 'rc_x'], [[], 2], [[['rc_r_3', ['unprompted reply']]]], [1, 0]]
     assert.deepEqual(parseHistoryPage(page([noPrompt], null)).turns.map(t => [t.responseId, t.user, t.model]), [['r_3', '', 'unprompted reply']])
+    const fileOnly = [['c_abc123', 'r_4'], ['c_abc123', 'r_x', 'rc_x'], [[null, null, null, null, [[null, null, null, null, [[null, 9, 'demo.zip']]]]], 2], [[['rc_r_4', ['got the file']]]], [1, 0]]
+    assert.equal(parseHistoryPage(page([fileOnly], null)).turns[0].user, '[file: demo.zip]')
     assert.throws(() => parseHistoryPage(page([[['c_abc123', 'r_9']]], null)), /unexpected turn shape/)
     assert.deepEqual(turns[0].commands, [])
     assert.equal(turns[0].card, null)
