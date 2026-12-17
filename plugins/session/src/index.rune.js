@@ -107,6 +107,18 @@ async function runHostScan(cmd, opts) {
   }
 }
 
+// Every Claude config folder under home: ~/.claude plus isolated setups run with CLAUDE_CONFIG_DIR=~/.claude-<name>.
+// A denied or failed search returns null, so core falls back to ~/.claude alone.
+async function findClaudeDirs(home = '~') {
+  try {
+    const rels = await fs.glob('.claude*/projects', { cwd: home, onlyDirectories: true, dot: true })
+    const dirs = rels.map(rel => `${home}/${rel.replace(/\\/g, '/').replace(/\/$/, '')}`)
+    return dirs.length ? dirs : null
+  } catch {
+    return null
+  }
+}
+
 async function fetchGemini(chatId) {
   const scriptPath = await fs.resolve('@plugin/scripts/gemini-fetch.mjs')
   const res = await shell.exec(`node "${scriptPath}" ${chatId.toLowerCase()}`, { throw: false, timeout: 180000 })
@@ -121,7 +133,7 @@ async function resolveGeminiId(id, opts = {}) {
   const m = String(id || '').match(/gemini\.google\.com\/(?:u\/\d+\/)?app\/([0-9a-f]+)/i)
   if (m) return fetchGemini(m[1])
   if (!opts.refresh) return id
-  const summary = await resolveSession(id || 'latest', { cwd: await fs.resolve('.'), project: opts.project, harness: opts.harness, homeDir: opts.home })
+  const summary = await resolveSession(id || 'latest', { cwd: await fs.resolve('.'), project: opts.project, harness: opts.harness, homeDir: opts.home, claudeDirs: opts.claudeDirs })
   if (summary && summary.harness === 'gemini') return fetchGemini(summary.id)
   if (summary) throw new Error(`--refresh applies only to Gemini web chats; ${summary.shortId} is a ${summary.harness} session, read live from disk`)
   const bare = String(id || '').trim().toLowerCase().replace(/^c_/, '')
@@ -133,6 +145,7 @@ export async function run(parsed) {
   const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help || !parsed.$command ? rune.helpSection(parsed.$command) : null)
   if (stop) return stop
   const cmd = parsed.$command
+  const claudeDirs = await findClaudeDirs(parsed.home)
 
   if (cmd === 'list') {
     const cwd = await fs.resolve('.')
@@ -142,6 +155,7 @@ export async function run(parsed) {
       all: Boolean(parsed.all),
       harness: parsed.harness,
       homeDir: parsed.home,
+      claudeDirs,
       subagents: Boolean(parsed.subagents),
       sort: parsed.sort || 'recent',
       query: parsed.query,
@@ -187,6 +201,7 @@ export async function run(parsed) {
       all: Boolean(parsed.all),
       harness: parsed.harness,
       homeDir: parsed.home,
+      claudeDirs,
       subagents: Boolean(parsed.subagents),
       limit: Number(parsed.limit) || 20,
       query: parsed.query,
@@ -212,11 +227,12 @@ export async function run(parsed) {
   }
 
   if (cmd === 'digest' || cmd === 'read') {
-    const sessionData = await parseSession((await resolveGeminiId(parsed.id, parsed)) || 'latest', {
+    const sessionData = await parseSession((await resolveGeminiId(parsed.id, { ...parsed, claudeDirs })) || 'latest', {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
       homeDir: parsed.home,
+      claudeDirs,
       keep: keepForDigest(parsed.format || 'compact'),
     })
     const md = formatDigestMarkdown(sessionData, { format: parsed.format || 'compact', tail: parsed.tail })
@@ -224,11 +240,12 @@ export async function run(parsed) {
   }
 
   if (cmd === 'stat') {
-    const sessionData = await parseSession((await resolveGeminiId(parsed.id, parsed)) || 'latest', {
+    const sessionData = await parseSession((await resolveGeminiId(parsed.id, { ...parsed, claudeDirs })) || 'latest', {
       cwd: await fs.resolve('.'),
       project: parsed.project,
       harness: parsed.harness,
       homeDir: parsed.home,
+      claudeDirs,
       keep: keepForDigest('compact'),
     })
     const md = formatStatMarkdown(sessionData)
@@ -251,10 +268,11 @@ export async function run(parsed) {
 
   if (cmd === 'inspect' || cmd === 'step') {
     const stepSpec = Array.isArray(parsed.steps) ? parsed.steps.join(',') : String(parsed.steps || '')
-    const sessionData = await parseSession(await resolveGeminiId(parsed.id, parsed), {
+    const sessionData = await parseSession(await resolveGeminiId(parsed.id, { ...parsed, claudeDirs }), {
       cwd: await fs.resolve('.'),
       harness: parsed.harness,
       homeDir: parsed.home,
+      claudeDirs,
       keep: keepForInspect(stepSpec),
     })
     const md = await formatInspectMarkdown(sessionData, stepSpec, { format: parsed.format || 'extended' })

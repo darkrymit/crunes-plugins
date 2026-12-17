@@ -1197,6 +1197,36 @@ describe('session.rune.js (--home)', () => {
     }
   })
 
+  it('reads every ~/.claude*/projects folder, such as an isolated CLAUDE_CONFIG_DIR setup', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-claude-dirs-'))
+    try {
+      const writeClaude = (configDir, id, prompt) => {
+        const dir = path.join(tmp, configDir, 'projects', 'c--work-demo')
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(path.join(dir, `${id}.jsonl`), JSON.stringify({ type: 'user', timestamp: '2026-12-06T10:00:00Z', message: { content: prompt } }) + '\n')
+      }
+      writeClaude('.claude', 'aaaaaaaa-0000-4000-8000-000000000000', 'prompt in the global setup')
+      writeClaude('.claude-work', 'cccccccc-0000-4000-8000-000000000000', 'prompt in the isolated setup')
+      fs.mkdirSync(path.join(tmp, '.crunes', 'runes'), { recursive: true })
+      fs.cpSync(srcDir, path.join(tmp, '.crunes', 'runes', 'session'), { recursive: true })
+      fs.writeFileSync(path.join(tmp, '.crunes', 'config.json'), JSON.stringify({
+        runes: { session: { run: { command: '.crunes/runes/session/index.rune.js', permissions: { allow: [
+          'fs.read:./.crunes/runes/session/**',
+          'fs.glob:~/.::.claude*/projects',
+          'fs.glob:~/.claude*/projects::**/*.jsonl', 'fs.read:~/.claude*/projects/**',
+          'fs.read:cccccccc',
+        ] } } } },
+      }))
+      const env = { ...process.env, HOME: tmp, USERPROFILE: tmp }
+      const list = runCrunes(tmp, ['-p', 'run', 'session', 'list', '--all', '--harness', 'claude'], env)
+      assert.match(list, /prompt in the global setup/)
+      assert.match(list, /prompt in the isolated setup/)
+      assert.match(runCrunes(tmp, ['-p', 'run', 'session', 'digest', 'cccccccc', '--harness', 'claude'], env), /prompt in the isolated setup/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('lists Pi sessions via host scan.mjs (*/*.jsonl) under --home', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-pi-scan-'))
     try {

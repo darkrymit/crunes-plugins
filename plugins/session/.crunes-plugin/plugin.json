@@ -8,11 +8,12 @@
         "command": "src/index.rune.js",
         "permissions": {
           "allow": [
-            "fs.glob:~/.claude/projects::**/*.jsonl",
+            "fs.glob:~/.::.claude*/projects",
+            "fs.glob:~/.claude*/projects::**/*.jsonl",
             "fs.glob:~/.gemini/antigravity/brain::**/transcript.jsonl",
             "fs.glob:~/.gemini/antigravity-cli/brain::**/transcript.jsonl",
             "fs.glob:~/.gemini/antigravity-ide/brain::**/transcript.jsonl",
-            "fs.read:~/.claude/projects/**",
+            "fs.read:~/.claude*/projects/**",
             "fs.read:~/.gemini/antigravity/brain/**",
             "fs.read:~/.gemini/antigravity-cli/brain/**",
             "fs.read:~/.gemini/antigravity-ide/brain/**",

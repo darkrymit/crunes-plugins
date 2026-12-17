@@ -71,7 +71,9 @@ export function createSessionReader({ fs, sqlite } = {}) {
   function defaultDirs(opts = {}) {
     const home = opts.homeDir || '~';
     return {
-      claudeDir: opts.claudeDir || path.join(home, '.claude', 'projects'),
+      // The rune passes every ~/.claude*/projects it found (isolated setups such as ~/.claude-work);
+      // scan.mjs has no glob for that, so discovery stays in the rune.
+      claudeDirs: opts.claudeDirs && opts.claudeDirs.length ? opts.claudeDirs : [path.join(home, '.claude', 'projects')],
       agyDirs: opts.agyDir ? [opts.agyDir] : AGY_APPS.map(app => path.join(home, '.gemini', app, 'brain')),
       codexDirs: opts.codexDir ? [opts.codexDir] : ['sessions', 'archived_sessions'].map(d => path.join(home, '.codex', d)),
       // Gemini web chats have no local transcript; these are the copies scripts/gemini-fetch.mjs cached.
@@ -1136,7 +1138,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
   }
 
   async function discoverSessionStubs(opts = {}) {
-      const { claudeDir, agyDirs, codexDirs, geminiDir, piDir } = defaultDirs(opts);
+      const { claudeDirs, agyDirs, codexDirs, geminiDir, piDir } = defaultDirs(opts);
     const wantHarness = opts.harness ? opts.harness.toLowerCase() : null;
     const includeSubagents = Boolean(opts.includeSubagents || opts.subagents);
     const stubs = [];
@@ -1169,9 +1171,10 @@ export function createSessionReader({ fs, sqlite } = {}) {
       })
     );
 
-    const claudePromise = (async () => {
+    const claudePromise = Promise.all(
+      (!wantHarness || wantHarness === 'claude' ? claudeDirs : []).map(async (claudeDir) => {
       const local = [];
-      if ((!wantHarness || wantHarness === 'claude') && (await fs.exists(claudeDir))) {
+      if (await fs.exists(claudeDir)) {
         try {
           const files = await fs.glob('**/*.jsonl', { cwd: claudeDir, dot: true });
           const candidates = [];
@@ -1199,7 +1202,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
         } catch (_) {}
       }
       return local;
-    })();
+      })
+    );
 
     const codexSources = codexDirs.flatMap(dir => ['**/*.jsonl', '**/*.jsonl.zst'].map(pattern => [dir, pattern]));
     const codexPromise = Promise.all(
@@ -1260,8 +1264,9 @@ export function createSessionReader({ fs, sqlite } = {}) {
       return local;
     })();
 
-    const [claudeStubs, agyGroups, codexGroups, geminiStubs, piStubs] = await Promise.all([claudePromise, agyPromise, codexPromise, geminiPromise, piPromise]);
-    stubs.push(...claudeStubs, ...geminiStubs, ...piStubs);
+    const [claudeGroups, agyGroups, codexGroups, geminiStubs, piStubs] = await Promise.all([claudePromise, agyPromise, codexPromise, geminiPromise, piPromise]);
+    stubs.push(...geminiStubs, ...piStubs);
+    for (const g of claudeGroups) stubs.push(...g);
     for (const g of agyGroups) stubs.push(...g);
     // Active before archived and plain before compressed: a later copy of a listed session is skipped.
     const seenCodex = new Set();
