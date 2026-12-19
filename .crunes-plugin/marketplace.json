@@ -135,6 +135,16 @@
       },
       "source": "./plugins/workspace",
       "category": "global"
+    },
+    {
+      "name": "usage",
+      "description": "Show how much of each AI subscription is left and when it resets",
+      "version": "1.0.0",
+      "author": {
+        "name": "darkrymit"
+      },
+      "source": "./plugins/usage",
+      "category": "global"
     }
   ]
 }
