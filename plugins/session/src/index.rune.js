@@ -1,4 +1,4 @@
-import { fs, rune, section, shell } from '@utils'
+import { env, fs, os, rune, section, shell } from '@utils'
 import {
   fmtDuration,
   fmtTok,
@@ -107,16 +107,33 @@ async function runHostScan(cmd, opts) {
   }
 }
 
-// Every Claude config folder under home: ~/.claude plus isolated setups run with CLAUDE_CONFIG_DIR=~/.claude-<name>.
-// A denied or failed search returns null, so core falls back to ~/.claude alone.
-async function findClaudeDirs(home = '~') {
+const slashed = dir => dir.replace(/\\/g, '/').replace(/\/+$/, '')
+
+// One spelling per folder, so a folder found twice is read once.
+async function folderId(dir) {
+  const full = slashed(await fs.resolve(dir))
+  return os.platform === 'win32' ? full.toLowerCase() : full
+}
+
+// Every Claude config folder: ~/.claude, isolated setups beside it named ~/.claude-<name>, and the one
+// CLAUDE_CONFIG_DIR names, which may be anywhere. --home asks for another home instead of this setup, so
+// the variable does not apply to it. A denied or failed search leaves ~/.claude alone.
+async function findClaudeDirs(home) {
+  const base = home || '~'
+  let dirs = []
   try {
-    const rels = await fs.glob('.claude*/projects', { cwd: home, onlyDirectories: true, dot: true })
-    const dirs = rels.map(rel => `${home}/${rel.replace(/\\/g, '/').replace(/\/$/, '')}`)
-    return dirs.length ? dirs : null
-  } catch {
-    return null
+    const rels = await fs.glob('.claude*/projects', { cwd: base, onlyDirectories: true, dot: true })
+    dirs = rels.map(rel => `${base}/${slashed(rel)}`)
+  } catch { /* not permitted or no such home */ }
+  if (dirs.length === 0) dirs.push(`${base}/.claude/projects`)
+
+  const configDir = home ? null : await env.read('CLAUDE_CONFIG_DIR')
+  if (configDir) {
+    const own = `${slashed(configDir)}/projects`
+    const known = await Promise.all(dirs.map(folderId))
+    if (!known.includes(await folderId(own))) dirs.push(own)
   }
+  return dirs
 }
 
 async function fetchGemini(chatId) {
