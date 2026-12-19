@@ -19,6 +19,29 @@ function runCrunes(cwd, args) {
 }
 
 describe('kb.rune.js (E2E isolate)', () => {
+  it('reads every configured root with the grants the manifest ships', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../.crunes-plugin/plugin.json'), 'utf8'))
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-kb-roots-'))
+    try {
+      fs.cpSync(srcDir, path.join(tmp, '.crunes', 'runes', 'kb'), { recursive: true })
+      const rune = { vars: { roots: ['one', 'two/docs'] }, run: { command: '.crunes/runes/kb/index.rune.js', permissions: manifest.runes.kb.run.permissions } }
+      fs.writeFileSync(path.join(tmp, '.crunes', 'config.json'), JSON.stringify({ format: '1', runes: { kb: rune } }), 'utf8')
+      for (const root of rune.vars.roots) {
+        const id = root.replace('/', '-')
+        fs.mkdirSync(path.join(tmp, root), { recursive: true })
+        fs.writeFileSync(path.join(tmp, root, 'index.md'), `---\nokf_version: "0.2"\nkb: ${id}\nkb_version: "0.2"\n---\n# Bundle ${id}\n\nText of ${id}.\n`, 'utf8')
+      }
+
+      const listOut = runCrunes(tmp, ['-p', 'run', 'kb', 'list'])
+      assert.match(listOut, /Bundle one/)
+      assert.match(listOut, /Bundle two-docs/)
+      assert.doesNotMatch(listOut, /could not search/)
+      assert.match(runCrunes(tmp, ['-p', 'run', 'kb', 'read', 'two-docs']), /Text of two-docs/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('lists bundles, reads a document, and checks links', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-kb-test-'))
     try {

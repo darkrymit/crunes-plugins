@@ -13,8 +13,8 @@
         "command": "src/index.rune.js",
         "permissions": {
           "allow": [
-            "fs.glob:docs/kb/**/*.md",
-            "fs.read:docs/kb/**"
+            "fs.glob:${vars:roots}/**/*.md",
+            "fs.read:${vars:roots}/**"
           ],
           "deny": []
         }
