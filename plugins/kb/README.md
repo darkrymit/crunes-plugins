@@ -103,33 +103,25 @@ crunes -p run kb dead core/specs
 
 ## Configuring roots
 
-The plugin ships one root, `docs/kb`, with grants for exactly that path. Any other layout is configured through the fully-qualified override key:
+The plugin looks in `docs/kb`. Any other layout is configured through the fully-qualified override key, where `roots` replaces that default:
 
 ```json
 {
   "runes": {
     "crunes-plugins@kb:kb": {
-      "vars": { "roots": ["docs/kb", "engine/docs/kb"] },
-      "run": {
-        "permissions": {
-          "allow": [
-            "fs.glob:docs/kb/**/*.md",
-            "fs.read:docs/kb/**",
-            "fs.glob:engine/docs/kb/**/*.md",
-            "fs.read:engine/docs/kb/**"
-          ]
-        }
-      }
+      "vars": { "roots": ["docs/kb", "engine/docs/kb"] }
     }
   }
 }
 ```
 
-Two rules govern that block, and both bite silently if missed:
+Write `roots+` instead to keep `docs/kb` and add to it.
 
-**Declaring `allow` replaces the plugin's grants entirely — it does not add to them.** The example above restates `docs/kb` even though the plugin already granted it, because the moment a project declares `allow`, the manifest's list is gone. Every root needs its own `fs.glob:<root>/**/*.md` and `fs.read:<root>/**` pair.
+**No permissions are needed.** The plugin's own grants are `fs.glob:${vars:roots}/**/*.md` and `fs.read:${vars:roots}/**`, which crunes fills in once for each root. They need crunes 0.15 or later.
 
-**Grants must be literal patterns.** A grant is matched against the pattern string the rune passes to `fs.glob`, not against the paths it resolves to. This is also why roots are configured rather than discovered: a pattern built at runtime from a directory the rune just found could never have been granted in advance.
+**A root of `"."` is the exception.** The plugin searches it as `**/*.md`, so it also needs `"allow+": ["fs.glob:**/*.md"]` in the entry's `run.permissions`.
+
+**A project that declares its own `allow` still replaces the plugin's grants**, and then has to list a pair for every root. Remove that list, or write it as `allow+`.
 
 A root whose grants are missing does not fail the command. It is reported in `list` output as a named problem, so an incomplete allow list looks like this rather than like silence:
 
