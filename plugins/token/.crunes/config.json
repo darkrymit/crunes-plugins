@@ -8,7 +8,8 @@
         "command": ".crunes/runes/check/src/index.rune.js",
         "permissions": {
           "allow": [
-            "shell.run:node --test test/token.test.js"
+            "shell.run:node --test test/token.test.js",
+            "shell.run:node --test e2e/token.e2e.test.js"
           ],
           "deny": []
         }

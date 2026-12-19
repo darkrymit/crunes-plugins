@@ -17,6 +17,7 @@ export function args(b) {
     .option('-h, --help', 'Show help')
     .option('--only <plugin>', 'Check only the named plugin')
     .option('--skip-tests', 'Validate manifests and syntax without running *.test.js', false)
+    .option('--e2e', 'Also run the end-to-end tests of plugins that have an e2e/ folder', false)
 }
 
 export async function run(parsed) {
@@ -162,7 +163,8 @@ export async function run(parsed) {
       const pluginDir = entry.source.replace(/^\.\//, '').replace(/\/+$/, '')
       if (!(await fs.exists(`${pluginDir}/.crunes/config.json`))) continue
 
-      const res = await rune.exec('check', [], { cwd: pluginDir })
+      const e2e = Boolean(parsed.e2e) && (await fs.exists(`${pluginDir}/e2e`))
+      const res = await rune.exec('check', e2e ? ['--e2e'] : [], { cwd: pluginDir })
       dispatched.push(entry.name)
       for (const sec of res.sections ?? []) {
         if (sec?.data?.content) lines.push(sec.data.content)
