@@ -1283,6 +1283,63 @@ describe('session.rune.js (--home)', () => {
     }
   })
 
+  describe('CLAUDE_CONFIG_DIR', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../.crunes-plugin/plugin.json'), 'utf8'))
+    const ids = { home: 'aaaaaaaa-0000-4000-8000-000000000000', work: 'cccccccc-0000-4000-8000-000000000000', outside: 'dddddddd-0000-4000-8000-000000000000' }
+
+    // A home with two setups and a third one outside it, read with exactly the permissions the plugin ships.
+    function withSetups(check) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-config-dir-'))
+      try {
+        const home = path.join(tmp, 'home')
+        const write = (configDir, name) => {
+          const dir = path.join(configDir, 'projects', 'c--work-demo')
+          fs.mkdirSync(dir, { recursive: true })
+          fs.writeFileSync(path.join(dir, `${ids[name]}.jsonl`), JSON.stringify({ type: 'user', timestamp: '2026-12-06T10:00:00Z', message: { content: `prompt in ${name}` } }) + '\n')
+        }
+        const outside = path.join(tmp, 'elsewhere', 'claude setup')
+        write(path.join(home, '.claude'), 'home')
+        write(path.join(home, '.claude-work'), 'work')
+        write(outside, 'outside')
+        const proj = path.join(home, 'proj')
+        fs.mkdirSync(path.join(proj, '.crunes', 'runes'), { recursive: true })
+        fs.cpSync(srcDir, path.join(proj, '.crunes', 'runes', 'session'), { recursive: true })
+        fs.writeFileSync(path.join(proj, '.crunes', 'config.json'), JSON.stringify({
+          runes: { session: { run: { command: '.crunes/runes/session/index.rune.js', permissions: manifest.runes.session.run.permissions } } },
+        }))
+        const session = (configDir, ...args) => {
+          const env = { ...process.env, HOME: home, USERPROFILE: home }
+          delete env.CLAUDE_CONFIG_DIR
+          if (configDir) env.CLAUDE_CONFIG_DIR = configDir
+          return runCrunes(proj, ['-p', 'run', 'session', ...args, '--harness', 'claude'], env)
+        }
+        check({ home, outside, session })
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+      }
+    }
+
+    it('reads a setup outside home, beside the ones in it', () => withSetups(({ outside, session }) => {
+      const list = session(outside, 'list', '--all')
+      for (const name of Object.keys(ids)) assert.match(list, new RegExp(`prompt in ${name}`))
+      assert.match(session(outside, 'digest', 'dddddddd'), /prompt in outside/)
+    }))
+
+    it('lists a setup found both ways once, however its path is written', () => withSetups(({ home, session }) => {
+      for (const dir of [path.join(home, '.claude-work'), `${home.replace(/\\/g, '/')}/.claude-work/`]) {
+        assert.equal(session(dir, 'list', '--all').match(/prompt in work/g)?.length, 1)
+      }
+    }))
+
+    it('is ignored with --home, and changes nothing when unset', () => withSetups(({ home, outside, session }) => {
+      assert.doesNotMatch(session(outside, 'list', '--all', '--home', home), /prompt in outside/)
+      const list = session(null, 'list', '--all')
+      assert.match(list, /prompt in home/)
+      assert.match(list, /prompt in work/)
+      assert.doesNotMatch(list, /prompt in outside/)
+    }))
+  })
+
   it('lists Pi sessions via host scan.mjs (*/*.jsonl) under --home', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-pi-scan-'))
     try {

@@ -10,6 +10,9 @@
           "allow": [
             "fs.glob:~/.::.claude*/projects",
             "fs.glob:~/.claude*/projects::**/*.jsonl",
+            "env.read:process::CLAUDE_CONFIG_DIR",
+            "fs.glob:${env:CLAUDE_CONFIG_DIR}/projects::**/*.jsonl",
+            "fs.read:${env:CLAUDE_CONFIG_DIR}/projects/**",
             "fs.glob:~/.gemini/antigravity/brain::**/transcript.jsonl",
             "fs.glob:~/.gemini/antigravity-cli/brain::**/transcript.jsonl",
             "fs.glob:~/.gemini/antigravity-ide/brain::**/transcript.jsonl",
