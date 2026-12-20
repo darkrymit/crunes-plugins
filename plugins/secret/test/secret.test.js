@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { maskConfig, maskUrlCredentials, maskValue } from '../src/mask.js'
+import { keyNames, keyStatus, parseEnv, scrub } from '../src/env.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const srcDir = path.resolve(__dirname, '../src')
@@ -196,7 +197,93 @@ describe('mask (pure unit)', () => {
   })
 })
 
+describe('env (pure unit)', () => {
+  it('parses quotes, comments, export, empty values and lets the last assignment win', () => {
+    const env = parseEnv(
+      [
+        '# OLD=commented',
+        'A=first',
+        'export B = "two words" # note',
+        "C='single # kept'",
+        'EMPTY=',
+        'NOTE= # only a comment',
+        'HASH=ab#cd # trailing',
+        'PEM="line1\\nline2"',
+        'MULTI="one',
+        'two"',
+        'A=last',
+      ].join('\r\n')
+    )
+    assert.deepEqual(Object.fromEntries(env), {
+      A: 'last', B: 'two words', C: 'single # kept', EMPTY: '', NOTE: '', HASH: 'ab#cd', PEM: 'line1\nline2', MULTI: 'one\r\ntwo',
+    })
+    assert.deepEqual(['A', 'EMPTY', 'OLD', 'a'].map(k => keyStatus(env, k)), ['set', 'empty', 'missing', 'missing'])
+  })
+
+  it('joins --key and --keys without duplicates and keeps their case', () => {
+    assert.deepEqual(keyNames('A', ' b, A ,'), ['A', 'b'])
+    assert.deepEqual(keyNames(undefined, undefined), [])
+  })
+
+  it('scrubs every occurrence, longest value first, and leaves very short values', () => {
+    assert.equal(scrub('x fake-key-12 y fake-key-12', ['fake-key-12']), 'x *** y ***')
+    assert.equal(scrub('fake-key-12', ['fake', 'fake-key-12']), '***')
+    assert.equal(scrub('first-line\nsecond-line', ['first-line\r\nsecond-line']), '***\n***')
+    assert.equal(scrub('port 80', ['80']), 'port 80')
+  })
+})
+
 describe('secret.rune.js (E2E isolate)', () => {
+  it('checks keys and runs a command with only the named keys, never printing a value', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-secret-run-'))
+    const fail = args => {
+      try {
+        runCrunes(tmp, args)
+      } catch (err) {
+        return `${err.stdout}${err.stderr}`
+      }
+      return assert.fail(`expected a failure: ${args.join(' ')}`)
+    }
+    try {
+      fs.mkdirSync(path.join(tmp, '.crunes', 'runes'), { recursive: true })
+      fs.cpSync(srcDir, path.join(tmp, '.crunes', 'runes', 'secret'), { recursive: true })
+      const manifest = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8'))
+      const { permissions } = manifest.runes.secret.run
+      fs.writeFileSync(
+        path.join(tmp, '.crunes', 'config.json'),
+        JSON.stringify({ format: '1', runes: { secret: { run: { command: '.crunes/runes/secret/index.rune.js', permissions } } } })
+      )
+      fs.writeFileSync(path.join(tmp, '.env'), 'FAKE_A=fake-value-one\nFAKE_B=fake-value-two\nFAKE_EMPTY=\n')
+      fs.writeFileSync(
+        path.join(tmp, 'show.js'),
+        "console.log('A', process.env.FAKE_A, 'B', process.env.FAKE_B); console.error('err', process.env.FAKE_A); process.exit(Number(process.argv[2] || 0))"
+      )
+      const secret = (...args) => ['-p', 'run', 'secret', ...args]
+
+      const check = runCrunes(tmp, secret('check', '.env', '--keys', 'FAKE_A,FAKE_EMPTY,FAKE_NONE'))
+      assert.match(check, /FAKE_A: set\nFAKE_EMPTY: empty\nFAKE_NONE: missing/)
+      assert.doesNotMatch(check, /fake-value/)
+
+      const ok = runCrunes(tmp, secret('run', '.env', '--key', 'FAKE_A', 'node show.js'))
+      assert.match(ok, /A \*\*\* B undefined/)
+      assert.match(ok, /err \*\*\*/)
+      assert.doesNotMatch(ok, /fake-value/)
+
+      const expanded = runCrunes(tmp, secret('run', '.env', '--key', 'FAKE_A', 'echo "got $FAKE_A"'))
+      assert.match(expanded, /got \*\*\*/)
+
+      const failed = fail(secret('run', '.env', '--keys', 'FAKE_A,FAKE_B', 'node show.js 3'))
+      assert.match(failed, /exited with code 3/)
+      assert.match(failed, /A \*\*\* B \*\*\*/)
+      assert.doesNotMatch(failed, /fake-value/)
+
+      assert.match(fail(secret('run', '.env', '--keys', 'FAKE_A,FAKE_EMPTY', 'node show.js')), /not set in \.env: FAKE_EMPTY/)
+      assert.match(fail(secret('run', '.env', 'node show.js')), /--key/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('reads .env and .json files with masking and --key / --keys filtering', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-secret-test-'))
     try {
