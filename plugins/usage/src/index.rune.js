@@ -1,5 +1,5 @@
-import { fs, rune, section, shell } from '@utils'
-import { EXTENSION_ROOTS, PLACES, formatTable, parseAgy, parseClaude, parseCodex, pickNewest } from './usage.js'
+import { env, fs, os, rune, section, shell } from '@utils'
+import { EXTENSION_ROOTS, PLACES, claudeToolLabel, formatTable, parseAgy, parseClaude, parseCodex, pickNewest } from './usage.js'
 
 const TIMEOUT_MS = 30000
 const CLIENT = { name: 'crunes-usage', title: 'crunes usage', version: '1.0.0' }
@@ -90,12 +90,52 @@ async function codexRows() {
   return parseCodex(await askCodex(`${await locate('codex')} app-server`))
 }
 
-async function claudeRows() {
+const slashed = dir => dir.replace(/\\/g, '/').replace(/\/+$/, '')
+
+// One spelling per folder, so a folder found twice is read once.
+async function folderId(dir) {
+  const full = slashed(await fs.resolve(dir))
+  return os.platform === 'win32' ? full.toLowerCase() : full
+}
+
+// Shortcut: globs ~/.claude* + CLAUDE_CONFIG_DIR only; upgrade: non-standard dirs -> explicit config list.
+// Every Claude config folder: ~/.claude, isolated setups beside it named ~/.claude-<name>, and
+// CLAUDE_CONFIG_DIR when set. A denied or failed search falls back to the default folder (null).
+async function findClaudeDirs() {
+  let dirs = []
+  try {
+    const rels = await fs.glob('.claude*', { cwd: '~', onlyDirectories: true, dot: true })
+    dirs = rels.map(rel => `~/${slashed(rel)}`)
+  } catch { /* not permitted */ }
+
+  const configDir = await env.read('CLAUDE_CONFIG_DIR')
+  if (configDir) {
+    const own = slashed(configDir)
+    const known = await Promise.all(dirs.map(folderId))
+    if (!known.includes(await folderId(own))) dirs.push(own)
+  }
+  return dirs.length ? dirs : [null]
+}
+
+async function claudeRowsForDir(claudeBin, dir) {
+  const tool = claudeToolLabel(dir)
   // An empty CLAUDECODE lets it start inside a Claude Code session. MSYS_NO_PATHCONV stops Git Bash
   // from rewriting "/usage" into a Windows path.
-  const res = await ask(`${await locate('claude')} -p /usage --no-session-persistence`, { CLAUDECODE: '', MSYS_NO_PATHCONV: '1' })
-  if (res.exitCode !== 0) throw new Error(`failed (exit ${res.exitCode}); is it signed in?`)
-  return parseClaude(res.stdout, Date.now())
+  const extraEnv = { CLAUDECODE: '', MSYS_NO_PATHCONV: '1' }
+  if (dir) extraEnv.CLAUDE_CONFIG_DIR = await fs.resolve(dir)
+  try {
+    const res = await ask(`${claudeBin} -p /usage --no-session-persistence`, extraEnv)
+    if (res.exitCode !== 0) throw new Error(`failed (exit ${res.exitCode}); is it signed in?`)
+    return parseClaude(res.stdout, Date.now()).map(row => ({ tool, ...row }))
+  } catch (err) {
+    return [failure(tool, err.message)]
+  }
+}
+
+async function claudeRows() {
+  const [claudeBin, dirs] = await Promise.all([locate('claude'), findClaudeDirs()])
+  const groups = await Promise.all(dirs.map(dir => claudeRowsForDir(claudeBin, dir)))
+  return groups.flat()
 }
 
 async function agyRows() {

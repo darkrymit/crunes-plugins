@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import {
   EXTENSION_ROOTS,
   PLACES,
+  claudeToolLabel,
   formatTable,
   leftPercent,
   parseAgy,
@@ -181,9 +182,21 @@ describe('formatTable (pure unit)', () => {
   })
 })
 
+describe('claudeToolLabel (pure unit)', () => {
+  it('labels the default folder as claude and named folders with their suffix', () => {
+    assert.equal(claudeToolLabel(null), 'claude')
+    assert.equal(claudeToolLabel('~/.claude'), 'claude')
+    assert.equal(claudeToolLabel('~/.claude-bubuu'), 'claude (bubuu)')
+    assert.equal(claudeToolLabel('C:\\Users\\DarkRymit\\.claude-work\\'), 'claude (work)')
+    assert.equal(claudeToolLabel('/opt/custom-claude'), 'claude (custom-claude)')
+  })
+})
+
 it('every searched place has its grants in plugin.json', () => {
   const manifest = JSON.parse(readFileSync(new URL('../.crunes-plugin/plugin.json', import.meta.url), 'utf8'))
   const { allow } = manifest.runes.usage.run.permissions
+  assert.ok(allow.includes('fs.glob:~/.::.claude*'))
+  assert.ok(allow.includes('env.read:process::CLAUDE_CONFIG_DIR'))
   for (const { files, extension } of Object.values(PLACES)) {
     const programs = [...files, ...(extension ? EXTENSION_ROOTS.map(root => `${root}/${extension}`) : [])]
     for (const program of programs) assert.ok(allow.some(g => g.startsWith(`shell.run:${program} `)), program)

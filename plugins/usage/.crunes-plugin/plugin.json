@@ -39,6 +39,8 @@
             "fs.glob:~/.antigravity-ide/extensions::openai.chatgpt-*/bin/*/codex*",
             "shell.run:~/.antigravity-ide/extensions/openai.chatgpt-*/bin/*/codex* app-server",
             "shell.run:command -v claude",
+            "fs.glob:~/.::.claude*",
+            "env.read:process::CLAUDE_CONFIG_DIR",
             "shell.run:claude -p /usage --no-session-persistence",
             "fs.read:~/.local/bin/claude",
             "shell.run:~/.local/bin/claude -p /usage --no-session-persistence",

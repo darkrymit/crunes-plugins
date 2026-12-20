@@ -1,5 +1,12 @@
 // Pure parsing and formatting for the usage plugin. No @utils imports.
 
+export function claudeToolLabel(dir) {
+  const base = String(dir ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).at(-1)
+  if (!base || base === '.claude') return 'claude'
+  const suffix = base.startsWith('.claude-') ? base.slice('.claude-'.length) : base
+  return suffix ? `claude (${suffix})` : 'claude'
+}
+
 const EDITORS = ['.vscode', '.vscode-insiders', '.vscode-server', '.cursor', '.windsurf', '.antigravity', '.antigravity-ide']
 export const EXTENSION_ROOTS = EDITORS.map(name => `~/${name}/extensions`)
 
