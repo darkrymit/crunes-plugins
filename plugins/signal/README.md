@@ -15,13 +15,13 @@ Setting an existing name re-arms it; the previous timer will not fire.
 
 ## How it works
 
-`~/.signal/signals.json` is the source of truth. `set` stores the signal with a fresh random token and starts one background job: `node src/sleeper.mjs <token> <ms>`. When the delay is over, the sleeper fires the stored command only if the registry still holds that exact token. `cancel` and re-arm just edit the registry, so they work from any folder — crunes files jobs per project folder, so killing a job from elsewhere is not possible.
+Each armed timer is one file, `~/.signal/armed/<token>.json`, with one background process: `node src/sleeper.mjs <token> <ms>`. When the delay is over, the process fires the stored command and deletes the file. `cancel` and re-arm delete the file, so they work from any folder; the process looks for its file every 30 seconds and exits once it is gone.
 
-Trade-off: a cancelled timer's sleeping process stays alive, idle, until its original deadline.
+Because timers do not share a file, commands that run at the same moment cannot undo each other, and a damaged file costs one timer. Timers do not survive a restart: their files are cleared away by the next command.
 
 The fired command runs directly as a detached process with a hidden window, with the stored arguments as plain argv. Shell features such as pipes and `&&` are not interpreted; wrap them yourself, e.g. `-- bash -c '...'`.
 
 ## Permissions
 
-- **`fs.read` / `fs.write`:** `~/.signal/signals.json` (the registry) and `~/.signal` (creating its folder)
+- **`fs.glob` / `fs.read` / `fs.write`:** `~/.signal/armed` (one file per armed timer)
 - **`shell.job.start` / `shell.run`:** `*` (the manifest grants both; only `shell.job.start` is used today, to start the sleeper)

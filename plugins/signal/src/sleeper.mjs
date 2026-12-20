@@ -1,26 +1,33 @@
-// Background sleeper for the signal plugin: `node sleeper.mjs <token> <ms>`.
+// Background sleeper for the signal plugin: `node sleeper.mjs <token> <ms> [checkMs]`.
 //
-// Waits, then fires the signal that still holds <token> in the registry. A cancelled or
-// re-armed signal no longer holds it, so a stale sleeper exits without firing. Runs as a
-// plain Node process (outside the rune isolate), so it reads the registry itself.
+// Waits, then fires the timer in ~/.signal/armed/<token>.json. A cancel or a re-arm deletes that
+// file; the sleeper looks every checkMs and exits once it is gone, so no cancelled timer keeps a
+// process around. Runs as a plain Node process (outside the rune isolate), so it reads the file itself.
 
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseRegistry, takeDue } from './signal.js'
+import { parseSignal } from './signal.js'
 
-const [token, ms] = process.argv.slice(2)
-const registryPath = path.join(os.homedir(), '.signal', 'signals.json')
+const [token, ms, checkMs = 30_000] = process.argv.slice(2)
+const file = path.join(os.homedir(), '.signal', 'armed', `${token}.json`)
+const firesAt = Date.now() + Number(ms)
 
-setTimeout(() => {
-  if (!fs.existsSync(registryPath)) return
-  const reg = parseRegistry(fs.readFileSync(registryPath, 'utf8'))
-  const name = Object.keys(reg.signals).find(n => reg.signals[n].token === token)
-  const sig = name && takeDue(reg, { name, token })
+function fire() {
+  const sig = parseSignal(fs.readFileSync(file, 'utf8'))
+  fs.rmSync(file, { force: true })
   if (!sig) return
-  fs.writeFileSync(registryPath, JSON.stringify(reg, null, 2))
   // Shortcut: the command runs as plain argv, no shell features (pipes, &&); upgrade: store a shell flag per signal.
   const child = spawn(sig.cmd[0], sig.cmd.slice(1), { detached: true, stdio: 'ignore', windowsHide: true })
   child.unref()
-}, Number(ms))
+}
+
+function wait() {
+  if (!fs.existsSync(file)) return
+  const left = firesAt - Date.now()
+  if (left <= 0) fire()
+  else setTimeout(wait, Math.min(left, Number(checkMs)))
+}
+
+wait()
