@@ -12,6 +12,7 @@ import {
   parseClaudeReset,
   parseCodex,
   pickNewest,
+  pacePercent,
   windowLabel,
 } from '../src/usage.js'
 
@@ -40,13 +41,13 @@ describe('parseAgy (pure unit)', () => {
 
   it('reads the fraction left and the reset time', () => {
     const [row] = parseAgy(answer([{ window: 'weekly', remaining_fraction: 0.25, reset_time: '2026-12-19T21:55:58Z' }]))
-    assert.deepEqual(row, { limit: 'weekly (Gemini Models)', left: 25, resetsAt: Date.UTC(2026, 11, 19, 21, 55, 58) })
+    assert.deepEqual(row, { limit: 'weekly (Gemini Models)', left: 25, resetsAt: Date.UTC(2026, 11, 19, 21, 55, 58), windowMs: 604800000 })
   })
 
   it('keeps a full limit that has no reset time, and an absent value as null', () => {
     assert.deepEqual(parseAgy(answer([{ window: '5h', remaining_fraction: 1 }, { window: 'weekly' }])), [
-      { limit: '5-hour (Gemini Models)', left: 100, resetsAt: null },
-      { limit: 'weekly (Gemini Models)', left: null, resetsAt: null },
+      { limit: '5-hour (Gemini Models)', left: 100, resetsAt: null, windowMs: 18000000 },
+      { limit: 'weekly (Gemini Models)', left: null, resetsAt: null, windowMs: 604800000 },
     ])
   })
 
@@ -93,8 +94,8 @@ describe('parseCodex (pure unit)', () => {
 
   it('reads a normal answer with two windows, converting used to left and seconds to ms', () => {
     assert.deepEqual(parseCodex(normal), [
-      { limit: '5-hour', left: 60, resetsAt: 1800306010000 },
-      { limit: 'weekly', left: 88, resetsAt: 1800906010000 },
+      { limit: '5-hour', left: 60, resetsAt: 1800306010000, windowMs: 18000000 },
+      { limit: 'weekly', left: 88, resetsAt: 1800906010000, windowMs: 604800000 },
     ])
   })
 
@@ -103,12 +104,12 @@ describe('parseCodex (pure unit)', () => {
       id: 2,
       result: { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 43200, resetsAt: 1800306010 }, secondary: null } },
     }
-    assert.deepEqual(parseCodex(reply), [{ limit: '30-day', left: 100, resetsAt: 1800306010000 }])
+    assert.deepEqual(parseCodex(reply), [{ limit: '30-day', left: 100, resetsAt: 1800306010000, windowMs: 2592000000 }])
   })
 
   it('shows absent values as null, never as a made-up number', () => {
     const reply = { id: 2, result: { rateLimits: { primary: { windowDurationMins: 300 } } } }
-    assert.deepEqual(parseCodex(reply), [{ limit: '5-hour', left: null, resetsAt: null }])
+    assert.deepEqual(parseCodex(reply), [{ limit: '5-hour', left: null, resetsAt: null, windowMs: 18000000 }])
   })
 
   it('throws the plain reason for an error answer', () => {
@@ -150,7 +151,7 @@ describe('parseClaude (pure unit)', () => {
   })
 
   it('keeps a limit printed without a reset time', () => {
-    assert.deepEqual(parseClaude('Current session: 0% used', NOW), [{ limit: '5-hour (session)', left: 100, resetsAt: null }])
+    assert.deepEqual(parseClaude('Current session: 0% used', NOW), [{ limit: '5-hour (session)', left: 100, resetsAt: null, windowMs: 18000000 }])
   })
 
   it('throws when no plan limits are printed', () => {
@@ -170,17 +171,55 @@ describe('parseClaudeReset (pure unit)', () => {
   })
 })
 
+describe('pacePercent (pure unit)', () => {
+  const WEEK = 7 * 24 * 3600 * 1000
+
+  it('is the share of the window already passed', () => {
+    assert.equal(Math.round(pacePercent(WEEK, NOW + WEEK * 0.9, NOW)), 10)
+    assert.equal(Math.round(pacePercent(WEEK, NOW + WEEK * 0.5, NOW)), 50)
+  })
+
+  it('stays within 0 and 100, and is null when the window or reset is unknown', () => {
+    assert.equal(pacePercent(WEEK, NOW - 1000, NOW), 100)
+    assert.equal(pacePercent(WEEK, NOW + WEEK * 2, NOW), 0)
+    assert.equal(pacePercent(null, NOW + 1000, NOW), null)
+    assert.equal(pacePercent(WEEK, null, NOW), null)
+  })
+})
+
 describe('formatTable (pure unit)', () => {
+  const WEEK = 7 * 24 * 3600 * 1000
+
+  it('shows Spent, Pace and Left, and marks a spend over pace by more than 10 points', () => {
+    const table = formatTable([
+      { tool: 'claude', limit: 'weekly', left: 60, resetsAt: NOW + WEEK * 0.8, windowMs: WEEK },
+      { tool: 'codex', limit: 'weekly', left: 80, resetsAt: NOW + WEEK * 0.55, windowMs: WEEK },
+      { tool: 'agy', limit: 'weekly', left: 80, resetsAt: NOW + WEEK * 0.8, windowMs: WEEK },
+    ], NOW).split('\n')
+    assert.deepEqual(rowsCells(table[2]).slice(2, 5), ['40%', '20% ⚠', '60%'])
+    assert.equal(rowsCells(table[3])[3], '45%')
+    assert.equal(rowsCells(table[4])[3], '20%') // exactly on pace: no marker
+  })
+
+  it('shows no pace and no marker until 10% of the window has passed', () => {
+    const [, , fresh] = formatTable([{ tool: 'agy', limit: 'weekly', left: 50, resetsAt: NOW + WEEK * 0.95, windowMs: WEEK }], NOW).split('\n')
+    assert.deepEqual(rowsCells(fresh).slice(2, 5), ['50%', '-', '50%'])
+  })
+
   it('shows a dash for an absent reset and the note in the reset column', () => {
     const table = formatTable([
       { tool: 'codex', limit: '5-hour', left: 60, resetsAt: null },
       { tool: 'claude', limit: '-', left: null, resetsAt: null, note: 'claude failed | exit 1' },
-    ])
+    ], NOW)
     const rows = table.split('\n')
-    assert.equal(rows[2], '| codex | 5-hour | 60% | - |')
-    assert.equal(rows[3], '| claude | - | unknown | claude failed / exit 1 |')
+    assert.equal(rows[2], '| codex | 5-hour | 40% | - | 60% | - |')
+    assert.equal(rows[3], '| claude | - | unknown | - | unknown | claude failed / exit 1 |')
   })
 })
+
+function rowsCells(line) {
+  return line.split('|').slice(1, -1).map(c => c.trim())
+}
 
 describe('claudeToolLabel (pure unit)', () => {
   it('labels the default folder as claude and named folders with their suffix', () => {

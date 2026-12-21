@@ -30,7 +30,9 @@ const CLAUDE_LINE = /^(Current [^:]+):\s*(\d+(?:\.\d+)?)% used(?:\s*·\s*resets 
 const CLAUDE_RESET = /^([A-Za-z]{3,})\s+(\d{1,2}),\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([^)]+)\)$/i
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const DAY_MS = 24 * 60 * 60 * 1000
-
+const HOUR_MS = 60 * 60 * 1000
+const OVER_PACE_POINTS = 10
+const MIN_PACE_PERCENT = 10 // earlier in a window, pace is too noisy to show
 function compareVersions(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const d = (a[i] ?? 0) - (b[i] ?? 0)
@@ -81,12 +83,14 @@ export function parseCodex(reply) {
       limit: windowLabel(w.windowDurationMins),
       left: leftPercent(w.usedPercent),
       resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt * 1000 : null,
+      windowMs: typeof w.windowDurationMins === 'number' ? w.windowDurationMins * 60000 : null,
     }))
   if (entries.length === 0) throw new Error('no limit windows in answer')
   return entries
 }
 
 const AGY_WINDOWS = { weekly: 'weekly', '5h': '5-hour' }
+const AGY_WINDOW_MS = { weekly: 7 * DAY_MS, '5h': 5 * HOUR_MS }
 
 // text: stdout of `agy usage --json`. It reports the fraction LEFT.
 export function parseAgy(text) {
@@ -102,6 +106,7 @@ export function parseAgy(text) {
       limit: `${AGY_WINDOWS[b.window] ?? b.window ?? b.name ?? 'limit'} (${group.name})`,
       left: typeof b.remaining_fraction === 'number' ? leftPercent(100 - b.remaining_fraction * 100) : null,
       resetsAt: Number.isFinite(resetsAt) ? resetsAt : null,
+      windowMs: AGY_WINDOW_MS[b.window] ?? null,
     }
   }))
   if (entries.length === 0) throw new Error('no usage in answer')
@@ -153,6 +158,13 @@ export function parseClaudeReset(text, now) {
   }
 }
 
+function claudeWindowMs(name) {
+  const scope = name.replace(/^Current\s+/i, '').trim()
+  if (scope === 'session') return 5 * HOUR_MS
+  if (scope.startsWith('week')) return 7 * DAY_MS
+  return null
+}
+
 function claudeLimitLabel(name) {
   const scope = name.replace(/^Current\s+/i, '').trim()
   if (scope === 'session') return '5-hour (session)'
@@ -170,6 +182,7 @@ export function parseClaude(text, now) {
       limit: claudeLimitLabel(m[1]),
       left: leftPercent(Number(m[2])),
       resetsAt: parseClaudeReset(m[3], now),
+      windowMs: claudeWindowMs(m[1]),
     })
   }
   if (entries.length === 0) throw new Error('no plan limits in answer')
@@ -181,13 +194,27 @@ export function formatReset(ms) {
   return new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
-// row: { tool, limit, left, resetsAt, note }. A note replaces the reset column (used for failures).
-export function formatTable(rows) {
-  const lines = ['| Tool | Limit | Left | Resets (local) |', '|---|---|---|---|']
+// Share of the window already passed, 0-100: what the spend would be with even use. Null when unknown.
+export function pacePercent(windowMs, resetsAt, now) {
+  if (![windowMs, resetsAt, now].every(Number.isFinite) || windowMs <= 0) return null
+  return Math.min(100, Math.max(0, (1 - (resetsAt - now) / windowMs) * 100))
+}
+
+// row: { tool, limit, left, resetsAt, windowMs, note }. A note replaces the reset column (used for failures).
+// Spent is percent used; Pace is the spend with even use so far, shown once 10% of the window has passed;
+// ⚠ marks a spend over Pace by more than 10 points.
+export function formatTable(rows, now = Date.now()) {
+  const lines = ['| Tool | Limit | Spent | Pace | Left | Resets (local) |', '|---|---|---|---|---|---|']
   for (const r of rows) {
-    const left = typeof r.left === 'number' ? `${Math.round(r.left)}%` : 'unknown'
+    const known = typeof r.left === 'number'
+    const spent = known ? 100 - r.left : null
+    const rawPace = pacePercent(r.windowMs, r.resetsAt, now)
+    const pace = rawPace !== null && rawPace >= MIN_PACE_PERCENT ? rawPace : null
+    const spentCell = known ? `${Math.round(spent)}%` : 'unknown'
+    const paceCell = pace === null ? '-' : `${Math.round(pace)}%${known && spent - pace > OVER_PACE_POINTS ? ' ⚠' : ''}`
+    const left = known ? `${Math.round(r.left)}%` : 'unknown'
     const last = r.note ? r.note.replace(/\|/g, '/') : formatReset(r.resetsAt)
-    lines.push(`| ${r.tool} | ${r.limit ?? '-'} | ${left} | ${last} |`)
+    lines.push(`| ${r.tool} | ${r.limit ?? '-'} | ${spentCell} | ${paceCell} | ${left} | ${last} |`)
   }
   return lines.join('\n')
 }
