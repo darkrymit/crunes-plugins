@@ -19,8 +19,9 @@ function fire() {
   fs.rmSync(file, { force: true })
   if (!sig) return
   // Shortcut: the command runs as plain argv, no shell features (pipes, &&); upgrade: store a shell flag per signal.
-  const child = spawn(sig.cmd[0], sig.cmd.slice(1), { detached: true, stdio: 'ignore', windowsHide: true })
-  child.unref()
+  const win = process.platform === 'win32'
+  const child = spawn(sig.cmd[0], sig.cmd.slice(1), { detached: !win, stdio: 'ignore', windowsHide: true })
+  if (!win) child.unref()
 }
 
 function wait() {
