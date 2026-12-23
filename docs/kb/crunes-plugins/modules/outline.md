@@ -22,4 +22,4 @@ Installed globally with `-g` (`crunes plugin install crunes-plugins@outline -g`)
 
 ## Permissions
 
-Declares `fs.read:.`, `fs.read:**`, and `fs.glob` for one pattern that names the supported file types (folder targets). The rune has to ask for the very string the manifest grants, so a new file type goes into `EXT_MAP`, the rune and the manifest; a test compares the three. A project that restates `allow` must include that grant, or folders are refused. Piped `stdin` uses `@utils` `stdin` with no extra grant.
+Declares `fs.read` everywhere, since a global tool is run from one folder on files in another, and `fs.glob` everywhere for one pattern that names the supported file types (folder targets). The rune has to ask for the very string the manifest grants, so a new file type goes into `EXT_MAP`, the rune and the manifest; a test compares the three. A project that restates `allow` must include that grant, or folders are refused. Piped `stdin` uses `@utils` `stdin` with no extra grant.
