@@ -33,4 +33,4 @@ To automate ignored-file copying, port offsets, or DB prep per repo, register a 
 - `workspace-setup prep --slug <slug> --dir <dir> --branch <branch>` (on `prep`)
 - `workspace-setup teardown --slug <slug> --dir <dir>` (on `remove` and `new` rollback)
 
-The hook rune key defaults to `workspace-setup` via `vars.setupRune` (overridable under `crunes-plugins@workspace:workspace` in `.crunes/config.json`, alongside a `permissions.allow` override for `rune.run:<custom-key>`).
+The hook rune key defaults to `workspace-setup` via `vars.setupRune` (overridable under `crunes-plugins@workspace:workspace` in `.crunes/config.json`, alongside a `run.permissions.allow` list with `rune.run:<custom-key>`). That list replaces the plugin's own, so copy the rest of it from `.crunes-plugin/plugin.json` too.
