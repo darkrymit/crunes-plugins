@@ -119,7 +119,10 @@ async function discover() {
     const pattern = root === '.' ? '**/*.md' : `${root}/**/*.md`
     let paths = []
     try {
-      paths = await fs.glob(pattern)
+      /* A dependency may ship its own bundles and hundreds of Markdown files; neither is this
+       * project's knowledge, unless a root names that folder itself. */
+      const vendored = root.split(/[/\\]/).includes('node_modules')
+      paths = await fs.glob(pattern, vendored ? {} : { ignore: ['**/node_modules/**'] })
     } catch (e) {
       /* Almost always a missing grant. Reported rather than swallowed: a root
        * that silently finds nothing is indistinguishable from a root with no
@@ -205,7 +208,7 @@ function linksIn(body, fromAbs) {
     .replace(/~~~[\s\S]*?~~~/g, '')
     .replace(/`[^`\n]*`/g, '')
   const out = []
-  const re = /\]\(([^)\s]+)\)/g
+  const re = /\]\(([^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\)/g
   let m
   while ((m = re.exec(cleanBody)) !== null) {
     const raw = m[1].split('#')[0]
@@ -608,6 +611,8 @@ export async function run(args) {
         }
       }
 
+      const unchecked = new Set(queue.map(i => (i.doc || i.index).ref).filter(ref => !visited.has(ref)))
+
       const out = []
 
       if (unresolvedSeeds.length > 0) {
@@ -618,6 +623,13 @@ export async function run(args) {
         }, { title: 'Unresolved seeds' }))
       }
 
+      if (unchecked.size > 0) {
+        out.push(section.create('kb:limit', {
+          type: 'markdown',
+          content: `! Stopped after ${visited.size} document(s) (--limit). At least ${unchecked.size} more were not checked.`,
+        }, { title: 'Incomplete' }))
+      }
+
       for (const [bId, stats] of bundleStats.entries()) {
         if (stats.visitedCount === 0 && refs.length > 0) continue
         const broken = brokenByBundle.get(bId) || []
@@ -625,7 +637,7 @@ export async function run(args) {
         if (broken.length === 0) {
           out.push(section.create(bId, {
             type: 'markdown',
-            content: `✓ Verified ${stats.visitedCount} document(s), ${stats.linksCount} link(s). All links valid.`,
+            content: `✓ Verified ${stats.visitedCount} document(s), ${stats.linksCount} link(s). ${unchecked.size > 0 ? 'No broken links in those.' : 'All links valid.'}`,
           }, { title: stats.bundle.title || bId }))
         } else {
           const fatalCount = broken.filter(b => b.fatal).length
