@@ -49,11 +49,11 @@ export async function run(parsed) {
   if (cmd === 'doctor') {
     const hasJava = await hasBin('java')
     const runner = await resolveRunner()
-    const lines = [
-      `java: ${hasJava ? 'ok' : 'missing (install JDK 17+)'}`,
-      `tlc: ${runner ? `${runner.kind} (${runner.path})` : 'missing (run `crunes -p run tla install`)'}`,
+    const pairs = [
+      ['java', hasJava ? 'ok' : 'missing (install JDK 17+)'],
+      ['tlc', runner ? `${runner.kind} (${runner.path})` : 'missing (run `crunes -p run tla install`)'],
     ]
-    return [section.create('tla:doctor', { type: 'markdown', content: lines.join('\n'), hasJava, runner })]
+    return [section.create('tla:doctor', { type: 'kv', pairs, hasJava, runner })]
   }
 
   if (cmd === 'install') {

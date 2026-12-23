@@ -43,9 +43,12 @@ export async function runConfigList(args, baseUrl) {
       ? `ℹ️ \`--reveal\` only affects redaction — pass \`--values --reveal\` to include plaintext values; showing keys only.\n\n`
       : ''
     const header = args.grep
-      ? `Showing ${keys.length} of ${entries.length} keys matching "${args.grep}" (keys only${valuesHint})\n\n`
-      : `${keys.length} config keys (keys only${valuesHint})\n\n`
-    return section.create('qdev-config', { type: 'markdown', content: note + header + '```\n' + keys.join('\n') + '\n```' })
+      ? `Showing ${keys.length} of ${entries.length} keys matching "${args.grep}" (keys only${valuesHint})`
+      : `${keys.length} config keys (keys only${valuesHint})`
+    return [
+      section.create('qdev-config-info', { type: 'markdown', content: note + header }),
+      section.create('qdev-config', { type: 'list', items: keys }),
+    ]
   }
 
   const redactor = buildRedactor(vars)
@@ -126,5 +129,5 @@ export async function runConfigProperties(baseUrl) {
   // getProjectProperties is a DEV_UI method, disabled-by-default over Dev MCP -- use the WebSocket transport.
   const data = await jsonRpcCall(baseUrl, 'devui-configuration_getProjectProperties')
   const content = data?.value ?? data ?? ''
-  return section.create('qdev-config-properties', { type: 'markdown', content: '```properties\n' + content + '\n```' })
+  return section.create('qdev-config-properties', { type: 'code', content, lang: 'properties' })
 }

@@ -56,8 +56,8 @@ export async function run(parsed) {
   if (cmd === 'list') {
     const workers = listWorkers(await folderPaths())
     if (parsed.json) return [section.create('worker:list', { type: 'json', value: workers })]
-    const lines = workers.map(w => `${w.name}  ${w.file}`)
-    return out('list', lines.join('\n') || 'no workers', { workers })
+    if (workers.length === 0) return out('list', 'no workers', { workers })
+    return [section.create('worker:list', { type: 'table', columns: ['Name', 'File'], rows: workers.map(w => [w.name, w.file]), workers })]
   }
 
   if (cmd === 'run') {

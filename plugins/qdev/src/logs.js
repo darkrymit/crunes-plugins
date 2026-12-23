@@ -108,6 +108,6 @@ export async function runLogs(args, baseUrl) {
 
   return [
     section.create('qdev-logs-summary', { type: 'markdown', content: summary }),
-    section.create('qdev-logs-entries', { type: 'markdown', content: '```\n' + out.map(formatFn).join('\n') + '\n```' }),
+    section.create('qdev-logs-entries', { type: 'text', content: out.map(formatFn).join('\n') }),
   ]
 }

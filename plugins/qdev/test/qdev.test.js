@@ -1,10 +1,12 @@
-import { describe, it } from 'node:test'
+import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { buildRedactor, marker, redactReason, revealLocked, valuesLocked } from '../src/redact.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -167,5 +169,72 @@ describe('qdev.rune.js (E2E isolate)', () => {
       try { qdev('stop') } catch {}
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
+  })
+})
+
+/** What a Quarkus dev server answers over Dev MCP, by tool name. */
+const ANSWERS = {
+  'devui-endpoints_getAllEndpoints': [{ httpMethod: 'GET', uri: '/books', className: 'BookResource' }, { method: 'POST', path: '/books' }],
+  'quarkus-smallrye-health_getHealth': { status: 'DOWN', payload: { checks: [{ status: 'UP', name: 'db' }, { status: { string: 'DOWN' }, name: { string: 'kafka' } }] } },
+  'quarkus-agroal_getDataSources': [{ name: 'main' }],
+  'quarkus-agroal_getTables': ['authors', 'books'],
+  'devui-dev-services_getDevServices': [],
+}
+
+describe('qdev output (E2E isolate run against a stand-in server)', () => {
+  let server
+  let dir
+
+  before(async () => {
+    server = http.createServer((req, res) => {
+      let body = ''
+      req.on('data', chunk => { body += chunk })
+      req.on('end', () => {
+        const text = JSON.stringify(ANSWERS[JSON.parse(body).params.name])
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify({ result: { content: [{ text }] } }))
+      })
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qdev-output-'))
+    fs.mkdirSync(path.join(dir, '.crunes'))
+    fs.writeFileSync(path.join(dir, '.crunes/config.json'), JSON.stringify({
+      runes: {
+        qdev: {
+          vars: { 'qdev.baseUrl': `http://127.0.0.1:${server.address().port}`, 'qdev.enable': ['endpoints', 'health', 'db.tables', 'dev-services'] },
+          run: { command: path.join(srcDir, 'index.rune.js'), permissions: { allow: ['fs.read:**', 'http.fetch:POST::**'] } },
+        },
+      },
+    }))
+  })
+
+  after(() => {
+    server.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  const sections = async (...args) => {
+    const cli = fs.existsSync(localCrunesCli) ? localCrunesCli : fileURLToPath(import.meta.resolve('@darkrymit/crunes-cli'))
+    const { stdout } = await promisify(execFile)(process.execPath, [cli, '--cwd', path.dirname(srcDir), '--ccd', dir, 'run', '--format', 'jsonl', 'qdev', ...args], {
+      env: { ...process.env, CRUNES_STORE: path.join(dir, 'store') },
+    })
+    return stdout.trim().split('\n').map(line => JSON.parse(line)).filter(e => e.type === 'section').map(e => e.section)
+  }
+
+  it('gives endpoints as a table', async () => {
+    const [{ data }] = await sections('endpoints')
+    assert.deepEqual(data.columns, ['Method', 'Path', 'Handler'])
+    assert.deepEqual(data.rows, [['GET', '/books', 'BookResource'], ['POST', '/books', '']])
+  })
+
+  it('gives the overall health and each check in sections of their own', async () => {
+    const [status, checks] = await sections('health')
+    assert.match(status.data.content, /DEGRADED.*Status: DOWN/)
+    assert.deepEqual(checks.data.rows, [['UP', 'db'], ['DOWN', 'kafka']])
+  })
+
+  it('gives names as a list, and a sentence when there are none', async () => {
+    assert.deepEqual((await sections('db', 'tables'))[0].data, { type: 'list', items: ['authors', 'books'] })
+    assert.match((await sections('dev-services'))[0].data.content, /No dev services/)
   })
 })

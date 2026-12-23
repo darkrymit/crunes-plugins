@@ -41,7 +41,7 @@ function uptime(startedAt) {
 function formatLogs(stdout, stderr, limit = 20) {
   const out = stdout.trim().split('\n').filter(Boolean).slice(-limit).join('\n')
   const err = stderr ? stderr.trim().split('\n').filter(Boolean).slice(-10).join('\n') : ''
-  return out + (err ? `\n\n**stderr:**\n\`\`\`\n${err}\n\`\`\`` : '')
+  return out + (err ? `\n\nstderr:\n${err}` : '')
 }
 
 async function startJob(profile) {
@@ -63,22 +63,24 @@ async function clearCache() {
 export async function runServerStatus(baseUrl) {
   const { state, jobId, startedAt } = await resolveServerState(baseUrl)
 
-  let content
+  const pairs = []
+  let log = null
   if (state === 'alive') {
     const stdout = await shell.job.stdout(jobId)
-    const lines = stdout.trim().split('\n').filter(Boolean).slice(-20).join('\n')
-    content = `**status:** running (managed)\n**uptime:** ${uptime(startedAt)}\n\n\`\`\`\n${lines}\n\`\`\``
+    pairs.push(['status', 'running (managed)'], ['uptime', uptime(startedAt)])
+    log = stdout.trim().split('\n').filter(Boolean).slice(-20).join('\n')
   } else if (state === 'external') {
-    content = '**status:** running externally (not managed by qdev)'
+    pairs.push(['status', 'running externally (not managed by qdev)'])
   } else if (state === 'crashed') {
-    const stdout = await shell.job.stdout(jobId)
-    const stderr = await shell.job.stderr(jobId)
-    content = `**status:** crashed — was managed but process is gone\n\n\`\`\`\n${formatLogs(stdout, stderr)}\n\`\`\``
+    pairs.push(['status', 'crashed — was managed but process is gone'])
+    log = formatLogs(await shell.job.stdout(jobId), await shell.job.stderr(jobId))
   } else {
-    content = '**status:** stopped'
+    pairs.push(['status', 'stopped'])
   }
 
-  return section.create('qdev-server-status', { type: 'markdown', content })
+  const out = [section.create('qdev-server-status', { type: 'kv', pairs })]
+  if (log) out.push(section.create('qdev-server-log', { type: 'text', content: log }))
+  return out
 }
 
 export async function runServerStart(baseUrl) {

@@ -35,12 +35,16 @@ export function formatNumber(n) {
   return Number(n).toLocaleString('en-US')
 }
 
-export function formatLine(label, stats, model) {
-  if (model === 'claude') {
-    return `${label}: ~${formatNumber(stats.claude)} tok (Claude) | ${formatNumber(stats.chars)} chars | ${formatNumber(stats.lines)} lines`
-  }
-  if (model === 'openai') {
-    return `${label}: ~${formatNumber(stats.openai)} tok (OpenAI) | ${formatNumber(stats.chars)} chars | ${formatNumber(stats.lines)} lines`
-  }
-  return `${label}: ~${formatNumber(stats.openai)} tok (Claude ~${formatNumber(stats.claude)}) | ${formatNumber(stats.chars)} chars | ${formatNumber(stats.lines)} lines`
+/** One row per target, and a total when there are several. Token counts are estimates. */
+export function tokenTable(files, summary, model) {
+  const counts = [
+    ...(model === 'claude' ? [] : [['OpenAI tokens', 'openai']]),
+    ...(model === 'openai' ? [] : [['Claude tokens', 'claude']]),
+    ['Chars', 'chars'],
+    ['Lines', 'lines'],
+  ]
+  const row = (label, stats) => [label, ...counts.map(([, key]) => stats[key])]
+  const rows = files.map(f => row(f.target, f))
+  if (files.length > 1) rows.push(row(`Total (${files.length} files)`, summary))
+  return { type: 'table', columns: ['Target', ...counts.map(([name]) => name)], rows }
 }

@@ -1,5 +1,5 @@
 import { fs, rune, section, stdin } from '@utils'
-import { estimateTokens, formatLine, formatNumber } from './estimate.js'
+import { estimateTokens, formatNumber, tokenTable } from './estimate.js'
 
 // A path through `..` is checked as written and refused even inside the project; its full form is not.
 const plain = p => (p.split(/[\\/]/).includes('..') ? fs.resolve(p) : p)
@@ -57,16 +57,7 @@ export async function run(parsed) {
     const warnings = overBudget
       ? [`stdin exceeds token budget of ${formatNumber(warnLimit)} (Claude: ~${formatNumber(stats.claude)})`]
       : []
-    const linesOut = [formatLine('stdin', stats, model), ...warnings.map(w => `! ${w}`)]
-    return [
-      section.create('token', {
-        type: 'markdown',
-        content: linesOut.join('\n'),
-        files: [{ target: 'stdin', ...stats, overBudget }],
-        summary: { count: 1, ...stats },
-        warnings,
-      }),
-    ]
+    return tokenSections([{ target: 'stdin', ...stats, overBudget }], { count: 1, ...stats }, warnings, model)
   }
 
   const allFiles = []
@@ -86,7 +77,6 @@ export async function run(parsed) {
   }
 
   const results = []
-  const linesOut = []
   let totalChars = 0
   let totalWords = 0
   let totalLines = 0
@@ -99,7 +89,6 @@ export async function run(parsed) {
     const overBudget = Boolean(warnLimit && stats.claude > warnLimit)
 
     results.push({ target: file, ...stats, overBudget })
-    linesOut.push(formatLine(file, stats, model))
 
     if (overBudget) {
       warnings.push(`${file} exceeds token budget of ${formatNumber(warnLimit)} (Claude: ~${formatNumber(stats.claude)})`)
@@ -112,16 +101,6 @@ export async function run(parsed) {
     totalClaude += stats.claude
   }
 
-  if (results.length > 1) {
-    linesOut.push(
-      `Total: ~${formatNumber(totalOpenai)} tok (Claude ~${formatNumber(totalClaude)}) across ${results.length} files | ${formatNumber(totalChars)} chars | ${formatNumber(totalLines)} lines`
-    )
-  }
-
-  if (warnings.length > 0) {
-    linesOut.push(...warnings.map(w => `! ${w}`))
-  }
-
   const summary = {
     count: results.length,
     chars: totalChars,
@@ -131,13 +110,11 @@ export async function run(parsed) {
     claude: totalClaude,
   }
 
-  return [
-    section.create('token', {
-      type: 'markdown',
-      content: linesOut.join('\n'),
-      files: results,
-      summary,
-      warnings,
-    }),
-  ]
+  return tokenSections(results, summary, warnings, model)
+}
+
+function tokenSections(files, summary, warnings, model) {
+  const out = [section.create('token', { ...tokenTable(files, summary, model), files, summary, warnings })]
+  if (warnings.length > 0) out.push(section.create('token-warnings', { type: 'list', items: warnings }))
+  return out
 }

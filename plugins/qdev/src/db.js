@@ -13,15 +13,14 @@ async function resolveDataSource(args, baseUrl) {
 export async function runDbSources(baseUrl) {
   const sources = await devMcpCall(baseUrl, 'quarkus-agroal_getDataSources') ?? []
   if (sources.length === 0) return section.create('qdev-db', { type: 'markdown', content: 'No datasources found.' })
-  const lines = sources.map(s => s.name ?? JSON.stringify(s))
-  return section.create('qdev-db', { type: 'markdown', content: '```\n' + lines.join('\n') + '\n```' })
+  return section.create('qdev-db', { type: 'list', items: sources.map(s => s.name ?? JSON.stringify(s)) })
 }
 
 export async function runDbTables(args, baseUrl) {
   const datasource = await resolveDataSource(args, baseUrl)
   const tables = await devMcpCall(baseUrl, 'quarkus-agroal_getTables', { datasource }) ?? []
   if (tables.length === 0) return section.create('qdev-db', { type: 'markdown', content: `No tables found in \`${datasource}\`.` })
-  return section.create('qdev-db', { type: 'markdown', content: `**${tables.length} tables** in \`${datasource}\`\n\n\`\`\`\n${tables.join('\n')}\n\`\`\`` })
+  return section.create('qdev-db', { type: 'list', items: tables })
 }
 
 export async function runDbSql(args, baseUrl) {

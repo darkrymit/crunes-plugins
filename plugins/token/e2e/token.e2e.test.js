@@ -33,7 +33,7 @@ describe('token rune, run by crunes', () => {
       fs.writeFileSync(path.join(tmp, 'sample2.txt'), 'Another sample file for directory sweep.\n', 'utf8')
 
       const single = runCrunes(tmp, ['-p', 'run', 'token', 'count', 'sample.txt'])
-      assert.match(single, /sample\.txt: ~\d+ tok \(Claude ~\d+\)/)
+      assert.match(single, /^Target\tOpenAI tokens\tClaude tokens\tChars\tLines\nsample\.txt\t\d+\t\d+\t/m)
 
       assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', '.crunes/../sample.txt']), /\.crunes\/\.\.\/sample\.txt: ~/)
 
@@ -48,10 +48,10 @@ describe('token rune, run by crunes', () => {
       }
 
       const warned = runCrunes(tmp, ['-p', 'run', 'token', 'count', 'sample.txt', '--warn', '1'])
-      assert.match(warned, /! sample\.txt exceeds token budget of 1/)
+      assert.match(warned, /sample\.txt exceeds token budget of 1/)
 
       const dir = runCrunes(tmp, ['-p', 'run', 'token', 'count', '.', '--model', 'claude'])
-      assert.match(dir, /Total: ~\d+ tok \(Claude ~\d+\) across 2 files/)
+      assert.match(dir, /^Target\tClaude tokens\tChars\tLines$[\s\S]*^Total \(2 files\)\t\d+\t/m)
 
       fs.mkdirSync(path.join(tmp, 'pkg', 'node_modules', 'dep'), { recursive: true })
       fs.writeFileSync(path.join(tmp, 'pkg', 'node_modules', 'dep', 'index.js'), 'vendored\n', 'utf8')
@@ -59,7 +59,7 @@ describe('token rune, run by crunes', () => {
       assert.doesNotMatch(nested, /node_modules/)
 
       const piped = runCrunes(tmp, ['-p', 'run', 'token', 'count', '-'], 'Hello from piped stdin test stream\n')
-      assert.match(piped, /stdin: ~\d+ tok \(Claude ~\d+\) \| 35 chars \| 2 lines/)
+      assert.match(piped, /^stdin\t\d+\t\d+\t35\t2$/m)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }

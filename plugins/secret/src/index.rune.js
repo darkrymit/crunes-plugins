@@ -63,7 +63,7 @@ export async function run(parsed) {
 
   if (parsed.$command === 'read') {
     const masked = maskConfig(await readTarget(target), target, parseWantedKeys(parsed.key, parsed.keys))
-    return [section.create('secret', { type: 'markdown', content: masked, file: target })]
+    return [section.create('secret', { type: 'code', content: masked, lang: target.split('.').pop(), file: target })]
   }
 
   const names = keyNames(parsed.key, parsed.keys)
@@ -79,5 +79,5 @@ export async function run(parsed) {
     parsed.$command === 'check'
       ? names.map(name => `${name}: ${keyStatus(env, name)}`).join('\n')
       : await runWithKeys(env, names, parsed.command, target)
-  return [section.create('secret', { type: 'markdown', content, file: target })]
+  return [section.create('secret', { type: 'text', content, file: target })]
 }

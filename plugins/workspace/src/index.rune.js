@@ -123,7 +123,7 @@ async function runList() {
       const noteLine = (await fs.read(notePath)).split(/\r?\n/).find(l => l.startsWith('- note:')) ?? ''
       note = noteLine.replace(/^- note:\s*/, '')
     }
-    rows.push([md.code(item.slug), md.code(item.branch), item.missing ? 'missing' : st ? 'dirty' : 'clean', note])
+    rows.push([item.slug, item.branch, item.missing ? 'missing' : st ? 'dirty' : 'clean', note])
   }
   if (!rows.length) {
     return section.create('workspaces', { type: 'markdown', content: '_No active workspaces._' }, { title: 'Workspaces' })

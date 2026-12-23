@@ -7,12 +7,11 @@ export async function runFlywayStatus(baseUrl) {
   if (sources.length === 0) {
     return section.create('qdev-flyway', { type: 'markdown', content: 'No Flyway datasources found.' })
   }
-  const lines = sources.map(ds => {
-    const name = ds.name ?? '<default>'
-    const hasMigrations = ds.hasMigrations ? 'yes' : 'no'
-    return `${name}  hasMigrations=${hasMigrations}`
+  return section.create('qdev-flyway', {
+    type: 'table',
+    columns: ['Datasource', 'Has migrations'],
+    rows: sources.map(ds => [ds.name ?? '<default>', ds.hasMigrations ? 'yes' : 'no']),
   })
-  return section.create('qdev-flyway', { type: 'markdown', content: '```\n' + lines.join('\n') + '\n```' })
 }
 
 export async function runFlywayMigrate(baseUrl) {
