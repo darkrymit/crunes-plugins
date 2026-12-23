@@ -15,7 +15,7 @@ async function collectFiles(target) {
   if (st.isDirectory) {
     const matched = await fs.glob('**/*', {
       cwd: target,
-      ignore: ['node_modules/**', '.git/**'],
+      ignore: ['**/node_modules/**', '**/.git/**'],
     })
     const prefix = target.replace(/[/\\]+$/, '')
     return matched.map(m => (prefix === '.' ? m : `${prefix}/${m}`))
