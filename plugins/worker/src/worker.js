@@ -64,16 +64,7 @@ export function starterProfileSource(name, model = DEFAULT_MODEL) {
   ].join('\n')
 }
 
-export function encodePayload(obj) {
-  const utf8 = unescape(encodeURIComponent(JSON.stringify(obj)))
-  let hex = ''
-  for (let i = 0; i < utf8.length; i++) {
-    hex += utf8.charCodeAt(i).toString(16).padStart(2, '0')
-  }
-  return hex
-}
-
-export function runnerCommand({ scriptPath, profileFile, prompt, session }) {
-  const hex = encodePayload({ profileFile, prompt, session: session || undefined })
-  return `node "${scriptPath}" ${hex}`
+// The payload goes to the runner's stdin: as an argument, a long prompt would not fit.
+export function runnerCommand(scriptPath) {
+  return `node "${scriptPath}"`
 }
