@@ -141,6 +141,12 @@ describe('signal.rune.js (E2E isolate + real background jobs)', () => {
       const set = (name, dur) => runCrunes(workDir, ['-p', 'run', 'signal', 'set', name, '--in', dur, ...appendCmd(name)], env)
       const read = name => (fs.existsSync(marker(name)) ? fs.readFileSync(marker(name), 'utf8') : '')
 
+      assert.throws(
+        () => runCrunes(workDir, ['-p', 'run', 'signal', 'set', 't/missing', '--in', '8s', '--', 'no-such-command-here', 'a'], env),
+        /command not found: no-such-command-here/
+      )
+      assert.match(runCrunes(workDir, ['-p', 'run', 'signal', 'list'], env), /no armed signals/)
+
       assert.match(set('t/fires', '8s'), /armed t\/fires/)
       set('t/cancelled', '8s')
       set('t/rearmed', '8s')
