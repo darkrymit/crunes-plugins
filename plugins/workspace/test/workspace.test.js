@@ -117,6 +117,7 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       // Success path + prep + dirty block + remove
       const created = runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'task-1'], env)
       assert.match(created, /toolkit\/workspaces\/task-1/)
+      assert.match(created, /`workspace-setup`: setup task-1/)
       const wtDir = path.join(repo, 'toolkit', 'workspaces', 'task-1')
       assert.equal(fs.readFileSync(path.join(wtDir, '.env'), 'utf8'), 'PORT=3000\n')
 
@@ -141,6 +142,7 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       fs.rmSync(path.join(repo, 'toolkit', 'workspaces', 'gone'), { recursive: true })
       assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'list'], env), /`gone` \| `gone` \| missing/)
       assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'gone'], env), /workspace remove gone/)
+      assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'prep', 'gone'], env), /workspace remove gone/)
       assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'gone'], env), /Removed workspace/)
       assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'gone'], env), /toolkit\/workspaces\/gone/)
       runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'gone'], env)
@@ -176,6 +178,15 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       assert.match(ws(repo, 'new', 'task'), /toolkit\/workspaces\/task/)
       assert.doesNotMatch(git('status', '--porcelain'), /toolkit/)
       ws(repo, 'new', 'task-2')
+
+      // A branch that exists only on the remote is continued, not started again from main.
+      git('clone', '-q', '--bare', '.', path.join(tmp, 'remote'))
+      git('remote', 'add', 'origin', path.join(tmp, 'remote'))
+      const tip = git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'remote work').trim()
+      git('push', '-q', 'origin', `${tip}:refs/heads/feat/theirs`)
+      git('fetch', '-q', 'origin')
+      assert.match(ws(repo, 'new', 'theirs', 'feat/theirs'), /origin\/feat\/theirs/)
+      assert.equal(git('rev-parse', 'feat/theirs').trim(), tip)
 
       const inside = path.join(repo, 'toolkit', 'workspaces', 'task')
       assert.throws(() => ws(inside, 'new', 'nested'), /inside the workspace/)

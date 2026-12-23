@@ -47,9 +47,20 @@ async function findWorkspace(slug) {
   return parseWorktreeList(await git('worktree list --porcelain')).find(w => w.slug === slug)
 }
 
+function folderGone(slug) {
+  return new Error(`The folder of workspace ${slug} was deleted, but git still holds it. Clear it with: crunes -p run workspace remove ${slug}`)
+}
+
+/** What a hook printed: the text of its sections, else its plain output. */
+function hookText(res) {
+  const text = (res.sections ?? []).map(s => s?.data?.content).filter(c => typeof c === 'string').join('\n').trim()
+  return text || (res.stdout || '').trim()
+}
+
 /** The error for a slug with no folder here: it may exist under another folder of the repository. */
 function notFound(slug, entry) {
   if (!entry) return new Error(`Workspace not found: ${WORKSPACES_DIR}/${slug}`)
+  if (entry.missing) return folderGone(slug)
   const base = entry.worktree.replace(/\\/g, '/').split(`/${WORKSPACES_DIR}/`)[0]
   return new Error(`Workspace ${slug} is at ${entry.worktree}; run it from ${base}`)
 }
@@ -123,12 +134,13 @@ async function runNew(rawSlug, branch, fromRef) {
   const dir = `${WORKSPACES_DIR}/${slug}`
   await assertPlace()
   if (await fs.exists(dir)) throw new Error(`Workspace already exists: ${dir}`)
-  if ((await findWorkspace(slug))?.missing) {
-    throw new Error(`The folder of workspace ${slug} was deleted, but git still holds it. Clear it with: crunes -p run workspace remove ${slug}`)
-  }
+  if ((await findWorkspace(slug))?.missing) throw folderGone(slug)
 
   const { exitCode } = await shell.exec(`git show-ref --verify --quiet "refs/heads/${branch}"`, { throw: false })
-  const baseRef = exitCode === 0 ? branch : await resolveBaseRef(fromRef)
+  // A branch that only the remote has is continued from there; starting it from main would hide its commits.
+  const remote = `origin/${branch}`
+  const onRemote = exitCode !== 0 && !fromRef && (await shell.exec(`git show-ref --verify --quiet "refs/remotes/${remote}"`, { throw: false })).exitCode === 0
+  const baseRef = exitCode === 0 ? branch : onRemote ? remote : await resolveBaseRef(fromRef)
   const wtCmd = exitCode === 0
     ? `worktree add "${dir}" "${branch}"`
     : `worktree add -b "${branch}" "${dir}" "${baseRef}"`
@@ -143,7 +155,7 @@ async function runNew(rawSlug, branch, fromRef) {
       if (!res.ok) {
         throw new Error(res.stderr || `${setupRune} exited with code ${res.exitCode}`)
       }
-      hookOut = (res.stdout || '').trim()
+      hookOut = hookText(res)
     }
 
     const note = hookOut ? `${setupRune} ok` : 'git worktree ready'
@@ -180,7 +192,7 @@ async function runPrep(rawSlug) {
   if (!res.ok) {
     throw new Error(res.stderr || `${setupRune} prep exited with code ${res.exitCode}`)
   }
-  const hookOut = (res.stdout || '').trim() || 'ok'
+  const hookOut = hookText(res) || 'ok'
   return section.create('workspace-prep', {
     type: 'markdown',
     content: `Ran ${md.code(setupRune)} prep on ${md.code(dir)}: ${hookOut}`,
