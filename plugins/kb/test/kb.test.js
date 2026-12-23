@@ -30,10 +30,10 @@ describe('kb.rune.js (E2E isolate)', () => {
           format: '1',
           runes: {
             kb: {
-              vars: { roots: ['docs/kb'] },
+              vars: { roots: ['.'] },
               run: {
                 command: '.crunes/runes/kb/index.rune.js',
-                permissions: { allow: ['fs.glob:docs/kb/**/*.md', 'fs.read:docs/kb/**'] },
+                permissions: { allow: ['fs.glob:**/*.md', 'fs.read:**'] },
               },
             },
           },
@@ -50,7 +50,7 @@ describe('kb.rune.js (E2E isolate)', () => {
       )
       fs.writeFileSync(
         path.join(bundleDir, 'notes', 'index.md'),
-        '# Notes\n\n* [first](/notes/first.md) - First note.\n',
+        '# Notes\n\n* [first](/notes/first.md "First") - First note.\n',
         'utf8'
       )
       fs.writeFileSync(
@@ -59,9 +59,14 @@ describe('kb.rune.js (E2E isolate)', () => {
         'utf8'
       )
 
+      const vendored = path.join(tmp, 'pkg', 'node_modules', 'dep', 'kb')
+      fs.mkdirSync(vendored, { recursive: true })
+      fs.writeFileSync(path.join(vendored, 'index.md'), '---\nkb: vendored\nkb_version: "0.2"\n---\n# Vendored\n', 'utf8')
+
       const listOut = runCrunes(tmp, ['-p', 'run', 'kb', 'list'])
       assert.match(listOut, /Sample Bundle/)
       assert.match(listOut, /sample\/notes/)
+      assert.doesNotMatch(listOut, /vendored/i)
 
       const indexOut = runCrunes(tmp, ['-p', 'run', 'kb', 'read', 'sample/notes'])
       assert.match(indexOut, /First Note/)
@@ -71,6 +76,13 @@ describe('kb.rune.js (E2E isolate)', () => {
 
       const brokenOut = runCrunes(tmp, ['-p', 'run', 'kb', 'broken', '--all'])
       assert.match(brokenOut, /All links valid/)
+
+      const partial = runCrunes(tmp, ['-p', 'run', 'kb', 'broken', '--all', '--limit', '1'])
+      assert.doesNotMatch(partial, /All links valid/)
+      assert.match(partial, /Stopped after 1 document\(s\) \(--limit\)/)
+
+      const deadOut = runCrunes(tmp, ['-p', 'run', 'kb', 'dead', '--all'])
+      assert.match(deadOut, /All 2 document\(s\) are referenced/)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }

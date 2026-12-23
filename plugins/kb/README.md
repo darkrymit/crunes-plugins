@@ -84,7 +84,7 @@ crunes -p run kb broken -r core/specs/lead
 - **`--all`**: Check all documents across all bundles.
 - **`-r, --recursive`**: Recursively crawls outbound document links until all reachable documents are verified (cycle-safe).
 - **`-d, --depth <n>`**: Maximum link hop depth from seed references (default: 1 when refs are given, 0 when verifying with `--all`).
-- **`-l, --limit <n>`**: Maximum number of documents visited during crawl (default: 500).
+- **`-l, --limit <n>`**: Maximum number of documents visited during crawl (default: 500). When it stops the check early, the output says so.
 - **`--brief`**: Output only summary and broken links.
 
 ### `kb dead [refs...] [--all]`
