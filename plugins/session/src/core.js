@@ -1499,6 +1499,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
         if (parsed.type === 'session_meta' || parsed.type === 'turn_context' || parsed.type === 'event_msg' || parsed.type === 'response_item') {
           return summarizeCodexFile(idOrLatest, st);
         }
+        if (parsed.type === 'session') return summarizePiFile(idOrLatest, st);
         if (parsed.type === 'gemini_fetch' || parsed.type === 'gemini_turn') {
           return summarizeGeminiFile(idOrLatest, st);
         }
@@ -1551,7 +1552,8 @@ export function createSessionReader({ fs, sqlite } = {}) {
     return m ? m[1].trim() : null;
   }
 
-  function applyResultToToolCall(tc, rawOutput, isErrorStatus) {
+  // `flagged`: the harness marks every failed call, so an output that only mentions an exit code did not fail.
+  function applyResultToToolCall(tc, rawOutput, isErrorStatus, flagged = false) {
     const outStr = typeof rawOutput === 'string' ? rawOutput : JSON.stringify(rawOutput || '');
     tc.output = outStr;
 
@@ -1569,9 +1571,10 @@ export function createSessionReader({ fs, sqlite } = {}) {
     }
 
     // Check for command exit codes
-    const agyExit = /Command exited with code (\d+)/.exec(outStr);
-    const claudeExit = /^Exit code (\d+)/m.exec(outStr);
-    const codexExit = /"exit_code"\s*:\s*(\d+)/.exec(outStr);
+    const readsExit = isErrorStatus || !flagged;
+    const agyExit = readsExit && /Command exited with code (\d+)/.exec(outStr);
+    const claudeExit = readsExit && /^Exit code (\d+)/m.exec(outStr);
+    const codexExit = readsExit && /"exit_code"\s*:\s*(\d+)/.exec(outStr);
     if (agyExit) {
       tc.exitCode = Number(agyExit[1]);
     } else if (claudeExit) {
@@ -1712,7 +1715,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
     let needsReplay = false;
 
     const settle = (tc, content, isError) => {
-      applyResultToToolCall(tc, content, isError);
+      applyResultToToolCall(tc, content, isError, meta.harness === 'claude' || meta.harness === 'pi');
       if (!keep) return;
       keep.output(tc, meta.shortId);
       tc.errorSummary = detach(tc.errorSummary);
