@@ -175,7 +175,7 @@ describe('outline.rune.js (E2E isolate)', () => {
             outline: {
               run: {
                 command: '.crunes/runes/outline/index.rune.js',
-                permissions: { allow: ['fs.read:.', 'fs.read:**'] },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.outline.run.permissions,
               },
             },
           },
@@ -205,6 +205,25 @@ describe('outline.rune.js (E2E isolate)', () => {
       const pyOut = runCrunes(tmp, ['-p', 'run', 'outline', 'show', 'worker.py'])
       assert.match(pyOut, /def work\(\):/)
       assert.match(pyOut, /\.\.\./)
+
+      const tree = {
+        'mod/b.js': 'function b() {\n  return 1\n}\n',
+        'mod/a/deep.py': 'def deep():\n    return 1\n',
+        'mod/notes.md': '# notes\n',
+        'mod/node_modules/x/x.js': 'function vendored() {}\n',
+        'mod/pkg/node_modules/y/y.js': 'function nestedVendored() {}\n',
+        'docs/readme.md': '# docs\n',
+      }
+      for (const [file, text] of Object.entries(tree)) {
+        fs.mkdirSync(path.join(tmp, path.dirname(file)), { recursive: true })
+        fs.writeFileSync(path.join(tmp, file), text, 'utf8')
+      }
+      const folder = runCrunes(tmp, ['-p', 'run', 'outline', 'show', 'mod/', 'docs'])
+      assert.ok(folder.indexOf('// mod/a/deep.py') !== -1 && folder.indexOf('// mod/a/deep.py') < folder.indexOf('// mod/b.js'))
+      assert.match(folder, /function b\(\) \{ \/\* \.\.\. \*\/ \}/)
+      assert.doesNotMatch(folder, /notes|endored/)
+      assert.match(folder, /! no supported code files in: docs/)
+      assert.match(runCrunes(tmp, ['-p', 'run', 'outline', 'show', '.']), /^\/\/ mod\/b\.js$/m)
 
       const piped = runCrunes(tmp, ['-p', 'run', 'outline', 'show', '-'], 'function hi() {\n  return 1\n}\n')
       assert.match(piped, /function hi\(\) \{ \/\* \.\.\. \*\/ \}/)
