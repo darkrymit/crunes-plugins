@@ -96,7 +96,7 @@ export async function run(parsed) {
     const parts = runner.kind === 'jar'
       ? ['java', '-XX:+UseParallelGC', '-cp', runner.path, 'tlc2.TLC']
       : [runner.path]
-    parts.push('-workers', 'auto', '-cleanup', '-dump', 'dot', dumpPrefix)
+    parts.push('-workers', 'auto', '-cleanup', '-noGenerateSpecTE', '-dump', 'dot,actionlabels', dumpPrefix)
     if (parsed.config) {
       if (!(await fs.exists(parsed.config))) {
         throw new Error(`Config file not found: ${parsed.config}`)
@@ -111,7 +111,8 @@ export async function run(parsed) {
     const result = parseTlcOutput(combined)
 
     let dot = null
-    if (await fs.exists(dotPath)) {
+    // On an error TLC may not reach the dump, and a file still there would chart an earlier run.
+    if (result.status !== 'error' && (await fs.exists(dotPath))) {
       dot = parseDot(await fs.read(dotPath))
     }
 

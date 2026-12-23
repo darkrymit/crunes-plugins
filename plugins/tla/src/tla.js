@@ -38,9 +38,9 @@ function splitTopLevel(str, sep) {
     const ch = str[i]
     if (ch === '"' && str[i - 1] !== '\\') inQuote = !inQuote
     else if (!inQuote) {
-      if (ch === '{' || ch === '[' || (ch === '<' && str[i + 1] === '<')) depth++
-      else if (ch === '}' || ch === ']' || (ch === '>' && str[i - 1] === '>')) depth = Math.max(0, depth - 1)
-      else if (ch === sep && depth === 0) {
+      if (ch === '{' || ch === '[' || ch === '(' || (ch === '<' && str[i + 1] === '<')) depth++
+      else if (ch === '}' || ch === ']' || ch === ')' || (ch === '>' && str[i - 1] === '>')) depth = Math.max(0, depth - 1)
+      else if (sep.includes(ch) && depth === 0) {
         out.push(str.slice(start, i).trim())
         start = i + 1
       }
@@ -55,11 +55,11 @@ export function parseStateVars(text) {
   const vars = {}
   const lines = String(text || '')
     .replace(/\\n/g, '\n')
-    .replaceAll(String.fromCharCode(59),String.fromCharCode(10)).split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('@!@!'))
+    .split(/\r?\n/)
+    .filter((l) => !l.trim().startsWith('@!@!'))
 
-  for (const line of lines) {
+  // Split outside brackets and quotes only: TLC wraps a long value over several lines.
+  for (const line of splitTopLevel(lines.join('\n'), ';\n')) {
     const clean = line.replace(/^\/\\\s*/, '')
     const eq = clean.indexOf('=')
     if (eq !== -1) {
@@ -71,19 +71,23 @@ export function parseStateVars(text) {
   return vars
 }
 
+function unescapeDot(label) {
+  return label.replace(/\\(["\\n])/g, (_m, c) => (c === 'n' ? '\n' : c))
+}
+
 export function parseDot(dotText) {
   const nodes = new Map()
   const edges = []
   const text = String(dotText || '')
 
-  const nodeRe = /^\s*"?(-?\d+)"?\s*\[([^\]]+)\]\s*;?\s*$/gm
+  const nodeRe = /^\s*"?(-?\d+)"?\s*\[((?:"(?:[^"\\]|\\.)*"|[^\]"])+)\]\s*;?\s*$/gm
   for (const m of text.matchAll(nodeRe)) {
     const id = m[1]
     const attrs = m[2]
     const labelMatch = attrs.match(/label="((?:[^"\\]|\\.)*)"/)
     if (!labelMatch) continue
-    const rawLabel = labelMatch[1].replace(/\\"/g, '"').replace(/\\n/g, '\n')
-    const initial = /style=filled/i.test(attrs)
+    const rawLabel = unescapeDot(labelMatch[1])
+    const initial = /style\s*=\s*filled/i.test(attrs)
     nodes.set(id, {
       id,
       raw: rawLabel,
@@ -92,11 +96,11 @@ export function parseDot(dotText) {
     })
   }
 
-  const edgeRe = /^\s*"?(-?\d+)"?\s*->\s*"?(-?\d+)"?(?:\s*\[([^\]]*)\])?\s*;?\s*$/gm
+  const edgeRe = /^\s*"?(-?\d+)"?\s*->\s*"?(-?\d+)"?(?:\s*\[((?:"(?:[^"\\]|\\.)*"|[^\]"])*)\])?\s*;?\s*$/gm
   for (const m of text.matchAll(edgeRe)) {
     const attrs = m[3] || ''
     const labelMatch = attrs.match(/label="((?:[^"\\]|\\.)*)"/)
-    const action = labelMatch ? labelMatch[1].replace(/\\"/g, '"').trim() : 'Next'
+    const action = labelMatch ? unescapeDot(labelMatch[1]).trim() : 'Next'
     edges.push({ from: m[1], to: m[2], action })
   }
 
@@ -215,7 +219,7 @@ export function renderStatechart({ dot, tlcResult, view }) {
     const key = `${fromCid}|${toCid}|${stepLabel}`
     if (seenEdges.has(key)) continue
     seenEdges.add(key)
-    lines.push(`  ${fromCid} --> ${toCid}: ${esc(stepLabel)}`)
+    lines.push(`  ${fromCid} --> ${toCid}${stepLabel === '' ? '' : `: ${esc(stepLabel)}`}`)
   }
 
   let hasBreaks = false
@@ -244,11 +248,21 @@ export function renderStatechart({ dot, tlcResult, view }) {
   return lines.join('\n')
 }
 
+/** One line of `var = value; …` from a printed state; a line that does not open a variable continues a wrapped value. */
+function formatStateBody(printed) {
+  return printed
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('@!@!'))
+    .reduce((out, l) => (out && !l.startsWith('/\\') ? `${out} ${l}` : `${out}${out && '; '}${l.replace(/^\/\\\s*/, '')}`), '')
+}
+
 export function parseTlcOutput(output) {
   const text = String(output || '')
   const passed = /Model checking completed\.\s+No error has been found\./i.test(text)
-  const invMatch = text.match(/Error:\s+Invariant\s+([^\s]+)\s+is violated\./i)
-  const propMatch = text.match(/Error:\s+Temporal properties were violated\./i)
+  const invMatch = text.match(/Error:\s+(Invariant|Action property|Temporal property|Property)\s+(\S+)\s+(?:is|was) violated\b/i)
+  const propMatch = text.match(/Error:\s+Temporal properties were violated\b/i)
   const deadlock = /Error:\s+Deadlock reached\./i.test(text)
 
   const statesMatch = text.match(
@@ -257,19 +271,17 @@ export function parseTlcOutput(output) {
 
   const trace = []
   const stateRegex =
-    /^State\s+(\d+):\s+<([^>]+)>\s*\n([\s\S]*?)(?=^State\s+\d+:|^Finished in|\n\d+\s+states generated|(?![\s\S]))/gm
+    /^State\s+(\d+):\s+<([^>]+)>\s*\n([\s\S]*?)(?=^State\s+\d+:|^Back to state\s+\d+:|^Finished in|\n\d+\s+states generated|(?![\s\S]))/gm
   for (const m of text.matchAll(stateRegex)) {
     const num = Number(m[1])
     const header = m[2].trim()
     const action = header.split(/\s+line\s+/i)[0].trim()
-    const body = m[3]
-      .trim()
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith('@!@!'))
-      .map((l) => l.replace(/^\/\\\s*/, ''))
-      .join('; ')
-    trace.push({ step: num, action, state: body })
+    trace.push({ step: num, action, state: formatStateBody(m[3]) })
+  }
+  // Broken by the very first state: TLC prints it without a "State 1" header.
+  const initialMatch = text.match(/violated by the initial state:\s*\n([\s\S]*?)(?:\n\s*\n|(?![\s\S]))/i)
+  if (initialMatch && trace.length === 0) {
+    trace.push({ step: 1, action: 'Initial predicate', state: formatStateBody(initialMatch[1]) })
   }
 
   let status = 'error'
@@ -277,7 +289,7 @@ export function parseTlcOutput(output) {
   else if (invMatch || propMatch || deadlock) status = 'violated'
 
   const violation = invMatch
-    ? `Invariant ${invMatch[1]} violated`
+    ? `${invMatch[1]} ${invMatch[2]} violated`
     : deadlock
       ? 'Deadlock reached'
       : propMatch
