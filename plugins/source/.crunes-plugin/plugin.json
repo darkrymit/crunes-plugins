@@ -10,16 +10,24 @@
           "allow": [
             "fs.read:**",
             "fs.read:~/**",
-            "fs.write:**",
-            "fs.write:~/**",
-            "fs.glob:**::*",
-            "fs.glob:~/**::*",
-            "shell.run:git *",
+            "fs.read:.",
+            "fs.write:**/*.json",
+            "fs.write:~/**/*.json",
+            "fs.glob:**::**/*",
+            "fs.glob:~/**::**/*",
+            "shell.run:git ls-remote *",
+            "shell.run:git -C * remote",
+            "shell.run:git -C * remote get-url *",
+            "shell.run:git -C * rev-parse HEAD",
             "shell.run:yt-dlp *",
-            "shell.run:uvx *",
-            "shell.run:uv *",
-            "shell.run:where.exe *",
-            "shell.run:which *"
+            "shell.run:uvx yt-dlp *",
+            "shell.run:uv run yt-dlp *",
+            "shell.run:which yt-dlp",
+            "shell.run:which uvx",
+            "shell.run:which uv",
+            "shell.run:where.exe yt-dlp",
+            "shell.run:where.exe uvx",
+            "shell.run:where.exe uv"
           ],
           "deny": []
         }

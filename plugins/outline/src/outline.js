@@ -359,10 +359,6 @@ export function outlinePython(source, options = {}) {
   return cleanEmptyLines(result.join('\n'))
 }
 
-export function isSupported(filename) {
-  return extname(filename) in EXT_MAP
-}
-
 /**
  * Outline content based on language or filename with options.
  */

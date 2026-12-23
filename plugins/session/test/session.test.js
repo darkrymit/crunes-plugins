@@ -1252,6 +1252,37 @@ describe('session.rune.js (--home)', () => {
     }
   })
 
+  it('runs both host scripts with only the grants plugin.json declares', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-scripts-'))
+    try {
+      // A copy, so that the scanner can leave a mark: a refused one is replaced by a slower path without a word.
+      const pluginDir = path.join(tmp, 'plugin')
+      for (const part of ['.crunes-plugin', 'src', 'scripts']) fs.cpSync(path.resolve(srcDir, '..', part), path.join(pluginDir, part), { recursive: true })
+      const scan = path.join(pluginDir, 'scripts', 'scan.mjs')
+      const mark = path.join(tmp, 'scanned')
+      fs.appendFileSync(scan, `\nfs.writeFileSync(${JSON.stringify(mark)}, 'x')\n`)
+
+      const storeDir = path.join(tmp, 'store')
+      const work = path.join(tmp, 'work')
+      fs.mkdirSync(storeDir)
+      fs.mkdirSync(path.join(work, '.crunes'), { recursive: true })
+      const { permissions } = JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.session.run
+      fs.writeFileSync(path.join(storeDir, 'plugins.json'), JSON.stringify({
+        format: '1',
+        plugins: { 'local@session': { version: '1.0.0', path: pluginDir, cacheDir: pluginDir, local: true, installedAt: new Date().toISOString(), consentedPermissions: { session: permissions } } },
+      }))
+      fs.writeFileSync(path.join(work, '.crunes', 'config.json'), JSON.stringify({ format: '1', plugins: { 'local@session': true } }))
+      const env = { ...process.env, CRUNES_STORE: storeDir, HOME: tmp, USERPROFILE: tmp, LOCALAPPDATA: tmp }
+
+      runCrunes(work, ['-p', 'run', 'session', 'list', '--all'], env)
+      assert.ok(fs.existsSync(mark), 'the scanner did not run')
+      // No Chrome to reach from this home folder: the script's own error shows that it was started.
+      assert.throws(() => runCrunes(work, ['-p', 'run', 'session', 'digest', 'https://gemini.google.com/app/0123456789abcdef'], env), /gemini-fetch: /)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
+    }
+  })
+
   it('lists Pi sessions via host scan.mjs (*/*.jsonl) under --home', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-pi-scan-'))
     try {

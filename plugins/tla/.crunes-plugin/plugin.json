@@ -14,13 +14,16 @@
             "fs.read:D:/**",
             "fs.read:~/.tla/**",
             "fs.read:~/.local/share/tla/**",
-            "fs.mkdir:~/.tla",
             "fs.write:~/.tla/**",
-            "shell.run:java *",
+            "shell.run:java -XX:+UseParallelGC -cp * tlc2.TLC *",
             "shell.run:tlc *",
-            "shell.run:curl *",
-            "shell.run:where.exe *",
-            "shell.run:which *"
+            "shell.run:curl -fsSL https://github.com/tlaplus/tlaplus/releases/* -o *",
+            "shell.run:which java",
+            "shell.run:which tlc",
+            "shell.run:which curl",
+            "shell.run:where.exe java",
+            "shell.run:where.exe tlc",
+            "shell.run:where.exe curl"
           ],
           "deny": []
         }

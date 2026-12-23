@@ -25,12 +25,24 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const srcDir = path.resolve(__dirname, '../src')
 const localCrunesCli = path.resolve(__dirname, '../../../../crunes-cli/dist/cli.js')
 
-function runCrunes(cwd, args) {
+/** Puts a stand-in for an external program first on the PATH; the .cmd is only for where.exe to find. */
+function fakeProgram(dir, name, script) {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  if (process.platform === 'win32') fs.writeFileSync(path.join(dir, `${name}.cmd`), '@echo off\r\n')
+}
+
+function withPath(dir, extra = {}) {
+  const key = Object.keys(process.env).find(k => k.toLowerCase() === 'path') || 'PATH'
+  return { ...process.env, [key]: `${dir}${path.delimiter}${process.env[key] || ''}`, ...extra }
+}
+
+function runCrunes(cwd, args, env = process.env) {
   const useLocal = fs.existsSync(localCrunesCli)
   const cmd = process.execPath
   const cli = useLocal ? localCrunesCli : fileURLToPath(import.meta.resolve('@darkrymit/crunes-cli'))
   const fullArgs = [cli, ...args]
-  return execFileSync(cmd, fullArgs, { cwd, encoding: 'utf8' })
+  return execFileSync(cmd, fullArgs, { cwd, env, encoding: 'utf8' })
 }
 
 describe('media.js (pure unit)', () => {
@@ -168,7 +180,7 @@ describe('media.rune.js (E2E isolate)', () => {
             media: {
               run: {
                 command: '.crunes/runes/media/index.rune.js',
-                permissions: { allow: ['fs.read:**', 'fs.write:**', 'fs.glob:**::*'] },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.media.run.permissions,
               },
             },
           },
@@ -208,6 +220,41 @@ describe('media.rune.js (E2E isolate)', () => {
       assert.equal(fs.readFileSync(path.join(tmp, 'restored', 'timeline.md'), 'utf8'), '[00:00.0] hello\n')
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('runs every external program with only the grants plugin.json declares', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-media-programs-'))
+    try {
+      const pluginDir = path.resolve(srcDir, '..')
+      const storeDir = path.join(tmp, 'store')
+      const work = path.join(tmp, 'work')
+      const bin = path.join(tmp, 'bin')
+      fs.mkdirSync(storeDir)
+      fs.mkdirSync(path.join(work, '.crunes'), { recursive: true })
+      const { permissions } = JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.media.run
+      fs.writeFileSync(path.join(storeDir, 'plugins.json'), JSON.stringify({
+        format: '1',
+        plugins: { 'local@media': { version: '1.0.0', path: pluginDir, cacheDir: pluginDir, local: true, installedAt: new Date().toISOString(), consentedPermissions: { media: permissions } } },
+      }))
+      fs.writeFileSync(path.join(work, '.crunes', 'config.json'), JSON.stringify({ format: '1', plugins: { 'local@media': true } }))
+
+      fakeProgram(bin, 'yt-dlp', `echo '{"entries":[{"id":"abc","title":"Clip"}]}'`)
+      fakeProgram(bin, 'ffmpeg', 'exit 0')
+      fakeProgram(bin, 'gallery-dl', 'for a; do [ "$p" = -D ] && d="$a"; p="$a"; done; mkdir -p "$d"; echo x > "$d/001.jpg"')
+      fakeProgram(bin, 'uv', `case "$*" in
+  *transcribe.py*) echo '{"segments":[{"start":0,"end":1,"text":"spoken words"}],"duration_s":1}';;
+  *ocr.py*) echo '{"slides":[{"file":"slide-01.jpg","text":"text on the slide"}]}';;
+esac`)
+      const media = (...args) => runCrunes(work, ['-p', 'run', 'media', ...args], withPath(bin, { CRUNES_STORE: storeDir }))
+
+      fs.writeFileSync(path.join(work, 'clip.mp4'), 'x')
+      assert.match(media('list', '@someone', '--platform', 'youtube'), /abc.*Clip/)
+      assert.match(media('frames', 'clip.mp4', '-o', 'f', '--from', '0', '--to', '1'), /Extracted 2 frames/)
+      assert.match(media('transcribe', 'clip.mp4'), /spoken words/)
+      assert.match(media('prep', 'https://www.tiktok.com/@someone/photo/1', '-o', 'gallery'), /text on the slide/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
     }
   })
 })

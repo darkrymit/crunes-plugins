@@ -55,34 +55,7 @@ describe('bucket.rune.js (E2E isolate)', () => {
               local: true,
               installedAt: new Date().toISOString(),
               consentedPermissions: {
-                bucket: {
-                  allow: [
-                    'fs.read:**',
-                    'fs.read:/**',
-                    'fs.read:C:/**',
-                    'fs.read:D:/**',
-                    'fs.read:~/.bucket/buckets.json',
-                    'fs.write:**',
-                    'fs.write:/**',
-                    'fs.write:C:/**',
-                    'fs.write:D:/**',
-                    'fs.write:~/.bucket/buckets.json',
-                    'fs.mkdir:**',
-                    'fs.mkdir:/**',
-                    'fs.mkdir:C:/**',
-                    'fs.mkdir:D:/**',
-                    'fs.rm:**',
-                    'fs.rm:/**',
-                    'fs.rm:C:/**',
-                    'fs.rm:D:/**',
-                    'fs.glob:**::*',
-                    'fs.glob:/**::*',
-                    'fs.glob:C:/**::*',
-                    'fs.glob:D:/**::*',
-                    'shell.run:git *',
-                  ],
-                  deny: [],
-                },
+                bucket: JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.bucket.run.permissions,
               },
             },
           },
@@ -155,6 +128,10 @@ describe('bucket.rune.js (E2E isolate)', () => {
           return `${err.stdout}${err.stderr}`
         }
       }
+
+      const fresh = runCrunes(workDir, ['-p', 'run', 'bucket', 'new', 'fresh', '--git'], env)
+      assert.match(fresh, /fresh/)
+      assert.match(runCrunes(workDir, ['-p', 'run', 'bucket', 'info', 'fresh'], env), /git: .*0 unpushed/)
 
       const pushed = repo('pushed')
       fs.writeFileSync(path.join(pushed, '.gitignore'), '.env\n')

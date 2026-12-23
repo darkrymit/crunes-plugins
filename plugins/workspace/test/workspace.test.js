@@ -173,9 +173,9 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       assert.throws(() => ws(sub, 'new', 'task'), /repository root/)
       assert.equal(fs.existsSync(path.join(sub, 'toolkit')), false)
 
-      assert.match(ws(repo, 'new', 'task'), /\.git\/info\/exclude/)
+      assert.match(ws(repo, 'new', 'task'), /toolkit\/workspaces\/task/)
       assert.doesNotMatch(git('status', '--porcelain'), /toolkit/)
-      assert.doesNotMatch(ws(repo, 'new', 'task-2'), /\.git\/info\/exclude/)
+      ws(repo, 'new', 'task-2')
 
       const inside = path.join(repo, 'toolkit', 'workspaces', 'task')
       assert.throws(() => ws(inside, 'new', 'nested'), /inside the workspace/)

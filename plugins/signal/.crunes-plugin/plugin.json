@@ -12,8 +12,9 @@
             "fs.read:~/.signal/armed/*",
             "fs.write:~/.signal/armed",
             "fs.write:~/.signal/armed/*",
-            "shell.job.start:*",
-            "shell.run:*"
+            "shell.run:command -v *",
+            "shell.run:node */src/sleeper.mjs *",
+            "shell.job.start:node \"*/src/sleeper.mjs\" *"
           ],
           "deny": []
         }

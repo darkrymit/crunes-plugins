@@ -13,7 +13,7 @@
             "fs.write:~/.worker/workers",
             "fs.write:~/.worker/workers/**",
             "fs.glob:~/.worker/workers::*/worker.mjs",
-            "shell.run:*"
+            "shell.run:node */src/runner.mjs"
           ],
           "deny": []
         }

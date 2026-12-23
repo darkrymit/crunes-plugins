@@ -8,8 +8,6 @@ import {
   buildWorkspaceNote,
 } from './workspace.js'
 
-const EXCLUDE_FILE = '.git/info/exclude'
-
 export function args(b) {
   return b
     .option('-h, --help', 'Show help')
@@ -68,18 +66,10 @@ async function assertPlace() {
   }
 }
 
-/** Keeps workspaces out of `git status` through the repository's private ignore list. Returns whether it changed. */
-async function hideFromStatus(dir) {
-  const ignored = await shell.exec(`git check-ignore -q "${dir}"`, { throw: false })
-  // Any other path is a submodule or subfolder, where the list lies outside this project.
-  if (ignored.exitCode !== 1 || (await git('rev-parse --git-path info/exclude')) !== EXCLUDE_FILE) return false
-  try {
-    const text = (await fs.read(EXCLUDE_FILE, { throw: false })) ?? ''
-    await fs.write(EXCLUDE_FILE, `${text}${text && !text.endsWith('\n') ? '\n' : ''}/${WORKSPACES_DIR}/\n`)
-    return true
-  } catch {
-    return false // a project that restates `allow` without the grant still gets its workspace
-  }
+/** Keeps workspaces out of `git status` with an ignore file in their own folder, which also covers itself. */
+async function hideFromStatus() {
+  const file = `${WORKSPACES_DIR}/.gitignore`
+  if (!(await fs.exists(file))) await fs.write(file, '*\n')
 }
 
 async function resolveBaseRef(fromRef) {
@@ -143,7 +133,7 @@ async function runNew(rawSlug, branch, fromRef) {
     ? `worktree add "${dir}" "${branch}"`
     : `worktree add -b "${branch}" "${dir}" "${baseRef}"`
   await git(wtCmd)
-  const hidden = await hideFromStatus(dir)
+  await hideFromStatus()
 
   const setupRune = await getSetupRune()
   try {
@@ -160,7 +150,6 @@ async function runNew(rawSlug, branch, fromRef) {
     await fs.write(`${WORKSPACES_DIR}/${slug}.md`, buildWorkspaceNote({ slug, branch, baseRef, dir, note }))
 
     const bullets = [`Created ${md.code(dir)} on ${md.code(branch)} (base: ${md.code(baseRef)})`]
-    if (hidden) bullets.push(`Added ${md.code(`/${WORKSPACES_DIR}/`)} to ${md.code(EXCLUDE_FILE)}, so git status stays clean`)
     if (hookOut) bullets.push(`${md.code(setupRune)}: ${hookOut}`)
     return section.create('workspace-new', { type: 'markdown', content: md.ul(bullets) }, { title: `Workspace: ${slug}` })
   } catch (err) {

@@ -28,3 +28,4 @@ Gemini keeps no local transcript, so `digest`, `stat` and `inspect` given a `gem
 - **`sqlite.read`:** `~/.gemini/antigravity{,-cli,-ide}/conversations` (token counts some Antigravity apps keep only there; opened read-only, needs `better-sqlite3`), plus `fs.read` on the same folders
 - **Compressed Codex transcripts:** `**/*.jsonl.zst` in both Codex folders
 - **`fs.write`:** `~/.crunes/cache/**`
+- **`shell.run`:** `node` with the plugin's own `scan.mjs` and `gemini-fetch.mjs` only

@@ -19,4 +19,4 @@ Installed globally with `-g` (`crunes plugin install crunes-plugins@source -g`).
 
 ## Permissions
 
-Declares `fs.read:**`, `fs.write:**`, `fs.glob:**::*`, and `shell.run` for `git`, `yt-dlp`, `uvx`, `uv`, `where.exe`, and `which`.
+Declares `fs.read` and `fs.glob` for the project and the home folder, `fs.write` for `.json` files there, and `shell.run` for three read-only git commands and `yt-dlp`.
