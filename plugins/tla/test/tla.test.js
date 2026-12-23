@@ -213,6 +213,11 @@ test('installs and runs TLC with only the grants plugin.json declares', () => {
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'install'], env), /Installed .*tla2tools\.jar/)
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'doctor'], env), /java: ok[\s\S]*tlc: jar/)
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'check', 'Spec.tla', '--config', 'Spec.cfg'], env), /Violation: Invariant Inv violated/)
+
+    fs.mkdirSync(path.join(work, 'sub'))
+    fs.copyFileSync(path.join(work, 'Spec.tla'), path.join(tmp, 'Home.tla'))
+    assert.match(runCrunes(work, ['-p', 'run', 'tla', 'check', 'sub/../Spec.tla', '--config', './sub/../Spec.cfg'], env), /Violation: /)
+    assert.match(runCrunes(work, ['-p', 'run', 'tla', 'check', '~/Home.tla'], env), /Violation: /)
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
   }

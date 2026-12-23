@@ -70,6 +70,9 @@ export async function run(parsed) {
   }
 
   if (cmd === 'check') {
+    // Full paths: `~` and `..` are not followed by the permission check, nor `~` by TLC.
+    parsed = { ...parsed }
+    for (const key of ['spec', 'config', 'view']) if (parsed[key]) parsed[key] = await fs.resolve(parsed[key])
     if (!(await fs.exists(parsed.spec))) {
       throw new Error(`Spec file not found: ${parsed.spec}`)
     }
