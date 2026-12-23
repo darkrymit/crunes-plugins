@@ -27,7 +27,7 @@ export function args(b) {
 }
 
 export async function run(parsed) {
-  const stop = rune.guard(parsed)
+  const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help ? rune.helpSection(parsed.$command) : null)
   if (stop) return stop
   const cmd = parsed.$command || 'list'
   if (cmd === 'list') return runList()
@@ -154,6 +154,11 @@ async function runRemove(rawSlug, force) {
 
   const { stdout: st } = await shell.exec(`git -C "${dir}" status --porcelain`, { trim: true })
   if (st && !force) throw new Error(`Workspace ${slug} has uncommitted changes; pass --force only with approval.`)
+
+  const { stdout: loose } = await shell.exec(`git -C "${dir}" rev-list --count HEAD --not --branches --tags --remotes`, { trim: true })
+  if (Number(loose) > 0 && !force) {
+    throw new Error(`Workspace ${slug} has ${loose} commit(s) on no branch; pass --force only with approval.`)
+  }
 
   const setupRune = await getSetupRune()
   if (await hasLocalRune(setupRune)) {

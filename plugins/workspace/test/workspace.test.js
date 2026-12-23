@@ -129,6 +129,13 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'task-1'], env))
       fs.unlinkSync(path.join(wtDir, 'dirty.txt'))
 
+      // A commit on no branch goes with the worktree, so it blocks the removal too.
+      execFileSync('git', ['checkout', '-q', '--detach'], { cwd: wtDir })
+      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'loose'], { cwd: wtDir })
+      assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'task-1'], env), /1 commit\(s\) on no branch/)
+      assert.ok(fs.existsSync(wtDir))
+      execFileSync('git', ['checkout', '-q', 'task-1'], { cwd: wtDir })
+
       const removed = runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'task-1'], env)
       assert.match(removed, /Removed workspace/)
       assert.equal(fs.existsSync(wtDir), false)
