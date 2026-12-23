@@ -71,6 +71,8 @@ describe('kb.rune.js (E2E isolate)', () => {
       const indexOut = runCrunes(tmp, ['-p', 'run', 'kb', 'read', 'sample/notes'])
       assert.match(indexOut, /First Note/)
 
+      assert.match(runCrunes(tmp, ['-p', 'run', 'kb', 'read', './docs/kb/sample/notes/first.md']), /Body text\./)
+
       const readOut = runCrunes(tmp, ['-p', 'run', 'kb', 'read', 'sample/notes/first.md'])
       assert.match(readOut, /Body text\./)
 
