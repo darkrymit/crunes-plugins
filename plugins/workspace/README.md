@@ -17,6 +17,8 @@ crunes -p run workspace prep <slug>
 crunes -p run workspace remove <slug> [--force]
 ```
 
+`new`, `prep` and `remove` run from the repository root, or from a subfolder with its own `.crunes/config.json`; `list` works anywhere in the repository. The first `new` adds `/toolkit/workspaces/` to `.git/info/exclude`, unless it is ignored already. A workspace whose folder was deleted by hand is listed as `missing`; `remove` clears it.
+
 ## Optional Project Setup Hook (`workspace-setup`)
 
 To automate ignored-file copying, port offsets, or DB prep per repo, register a local `workspace-setup` rune in `.crunes/config.json`. `workspace` invokes it in its own isolate via `utils.rune.exec`:
