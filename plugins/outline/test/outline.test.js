@@ -58,6 +58,52 @@ describe('outlineSource (pure unit)', () => {
     assert.ok(!out.includes('return a + b'))
   })
 
+  // A literal read wrongly swallows the rest of the file without any error, so each case checks the next function.
+  const after = 'function after() {\n  return 1\n}\n'
+  const bodies = {
+    'a regex with a quote': String.raw`return x.replace(/['"]/g, '')`,
+    'a regex with a backtick': 'return /`/.test(x)',
+    'a regex with a brace': String.raw`return /^\{/.test(x)`,
+    'a regex with a slash inside a class': String.raw`return x.split(/[/{]/)`,
+    'a regex after return and =>': String.raw`return x.filter(y => /"/.test(y))`,
+    'a string ending in an escaped backslash': String.raw`return x === '\\' ? '{' : x`,
+    'a template ending in an escaped backslash': 'return `${x}\\\\`',
+    'a template nested in a template': "return x.map(a => `'${a.replace(/'/g, `'{`)}'`)",
+    'a nested template spanning lines': 'return `<ul>${x.map(y => {\n    return `<li>{${y}</li>`\n  })}</ul>`',
+    'a division': 'return x / 2 + "{" + x / 3',
+    'a string continued on the next line': 'return "a \\\n { b"',
+  }
+  for (const [name, body] of Object.entries(bodies)) {
+    it(`keeps the function after ${name}`, () => {
+      const out = outlineSource(`function first(x) {\n  ${body}\n}\n${after}`, 'a.js')
+      assert.equal(out, 'function first(x) { /* ... */ }\nfunction after() { /* ... */ }')
+    })
+  }
+
+  it('keeps the method after a Java text block', () => {
+    const java = [
+      'class A {',
+      '  String first() {',
+      '    return """',
+      '      { "it\'s": "open"',
+      '      """;',
+      '  }',
+      '  String after() {',
+      '    return "";',
+      '  }',
+      '}',
+    ].join('\n')
+    assert.equal(
+      outlineSource(java, 'A.java'),
+      'class A {\n  String first() { /* ... */ }\n  String after() { /* ... */ }\n}'
+    )
+  })
+
+  it('does not read JSX closing tags as a regex', () => {
+    const jsx = `function first() {\n  return <p>{a}<br /> {b}</p>\n}\n${after}`
+    assert.equal(outlineSource(jsx, 'a.jsx'), 'function first() { /* ... */ }\nfunction after() { /* ... */ }')
+  })
+
   it('collapses Python function bodies into ellipsis', () => {
     const py = [
       'import os',
