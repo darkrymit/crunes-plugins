@@ -11,6 +11,7 @@ import {
   extractGalleryMeta,
   flattenEntries,
   frameName,
+  frameSeconds,
   parseVtt,
   pickFrameTimes,
   resolveProfile,
@@ -56,6 +57,34 @@ describe('media.js (pure unit)', () => {
     assert.ok(times.length >= 2)
     const timeline = buildTimeline(parsed.segments, times)
     assert.match(timeline, /Hello world → frames\/t0002\.0\.jpg/)
+  })
+
+  it('reads YouTube auto captions once, though each cue repeats the line before it', () => {
+    const vtt = [
+      'WEBVTT', 'Kind: captions', 'Language: en', '',
+      '00:00:00.160 --> 00:00:02.389 align:start position:0%', ' ', 'hello<00:00:00.320><c> there</c>', '',
+      '00:00:02.389 --> 00:00:02.399 align:start position:0%', 'hello there', ' ', '',
+      '00:00:02.399 --> 00:00:04.710 align:start position:0%', 'hello there', 'my<00:00:02.560><c> name</c>', '',
+      '00:00:04.710 --> 00:00:04.720 align:start position:0%', 'my name', ' ', '',
+      '00:00:09.000 --> 00:00:10.000 align:start position:0%', 'my name',
+    ].join('\n')
+    // The last cue comes after a pause, so there the line was said again.
+    assert.deepEqual(parseVtt(vtt).segments, [
+      { start: 0.16, end: 2.4, text: 'hello there' },
+      { start: 2.4, end: 4.72, text: 'my name' },
+      { start: 9, end: 10, text: 'my name' },
+    ])
+  })
+
+  it('keeps cue numbers out of the text, and text that looks like a number or a note', () => {
+    const vtt = 'WEBVTT\n\nNOTE made by hand\n\n1\n00:01.000 --> 00:02.000\nfirst\n\n2\n00:03.000 --> 00:04.000\n42\n\n3\n00:05.000 --> 00:06.000\nNOTEBOOK open\n'
+    assert.deepEqual(parseVtt(vtt).segments.map(s => s.text), ['first', '42', 'NOTEBOOK open'])
+  })
+
+  it('lists every frame time of a range without losing the last to rounding', () => {
+    assert.deepEqual(frameSeconds(0, 0.3, 10).map(s => frameName(s)), ['t0000.0.jpg', 't0000.1.jpg', 't0000.2.jpg', 't0000.3.jpg'])
+    assert.equal(frameSeconds(0.1, 0.7, 10).length, 7)
+    assert.deepEqual(frameSeconds(5, 7.5, 1), [5, 6, 7])
   })
 
   it('resolves creator profiles and flattens playlist entries', () => {
@@ -153,6 +182,21 @@ describe('media.rune.js (E2E isolate)', () => {
 
       const dryOut = runCrunes(tmp, ['-p', 'run', 'media', 'download', 'https://example.com/v.mp4', '-o', 'out', '--dry-run'])
       assert.match(dryOut, /dry-run/)
+
+      // Neither call may get as far as a download or ffmpeg.
+      const failure = args => {
+        try {
+          return runCrunes(tmp, ['-p', 'run', 'media', ...args])
+        } catch (err) {
+          return `${err.stdout}${err.stderr}`
+        }
+      }
+      fs.writeFileSync(path.join(tmp, 'clip.mp4'), 'x')
+      assert.match(failure(['frames', 'clip.mp4', '-o', 'f', '--from', '0', '--to', '1', '--fps', '20']), /at most 10/)
+      fs.mkdirSync(path.join(tmp, 'used'))
+      fs.writeFileSync(path.join(tmp, 'used', 'meta.json'), JSON.stringify({ source: 'other.mp4' }))
+      assert.match(failure(['download', 'clip.mp4', '-o', 'used']), /used already holds other\.mp4/)
+      assert.ok(!fs.existsSync(path.join(tmp, 'used', 'source.mp4')))
 
       fs.mkdirSync(path.join(tmp, 'bundle'), { recursive: true })
       fs.writeFileSync(path.join(tmp, 'bundle', 'timeline.md'), '[00:00.0] hello\n', 'utf8')

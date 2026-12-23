@@ -5,6 +5,7 @@ import {
   extractGalleryMeta,
   flattenEntries,
   frameName,
+  frameSeconds,
   parseVtt,
   pickFrameTimes,
   resolveProfile,
@@ -243,14 +244,16 @@ export async function run(parsed) {
     if (isNaN(from) || isNaN(to) || from < 0 || to <= from) {
       throw new Error('--from <seconds> and --to <seconds> must be positive numbers with to > from')
     }
-    const count = Math.floor((to - from) * fps) + 1
+    if (fps > 10) throw new Error('--fps can be at most 10: frame names hold tenths of a second')
+    const times = frameSeconds(from, to, fps)
+    const count = times.length
     if (count > max) {
       throw new Error(`Range requires ${count} frames, exceeding cap of ${max}. Narrow range or reduce --fps.`)
     }
     if (!(await fs.exists(parsed.video))) throw new Error(`Video source not found: ${parsed.video}`)
     await fs.mkdir(parsed.out)
     const extracted = []
-    for (let s = from; s <= to; s += 1 / fps) {
+    for (const s of times) {
       extracted.push(await extractSingleFrame(parsed.video, parsed.out, s))
     }
     return [
@@ -282,6 +285,18 @@ export async function run(parsed) {
         `  Format: ${parsed.format || STANDARD_STREAM_FORMAT}`,
       ]
       return [section.create(`media:${cmd}`, { type: 'markdown', content: lines.join('\n') })]
+    }
+
+    // What is already in the folder is reused, so one holding another source would mix the two.
+    const priorMeta = await fs.read(joinPath(parsed.out, 'meta.json'), { throw: false })
+    if (priorMeta) {
+      let prior = null
+      try {
+        prior = JSON.parse(priorMeta).source
+      } catch (_) {}
+      if (prior && prior !== parsed.source) {
+        throw new Error(`${parsed.out} already holds ${prior}; pass another --out for ${parsed.source}`)
+      }
     }
 
     await fs.mkdir(parsed.out)
