@@ -22,4 +22,4 @@ Installed globally with `-g` (`crunes plugin install crunes-plugins@media -g`).
 
 ## Permissions
 
-Declares `fs.read`, `fs.write` and `fs.glob` for the project and the home folder, and `shell.run` for `yt-dlp`, `gallery-dl`, `ffmpeg` and its own two Python scripts.
+Declares `fs.read` everywhere, `fs.write` and `fs.glob` for the current folder and the home folder, and `shell.run` for `yt-dlp`, `gallery-dl`, `ffmpeg` and its own two Python scripts.

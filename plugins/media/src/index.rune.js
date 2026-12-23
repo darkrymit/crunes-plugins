@@ -157,6 +157,12 @@ async function ocrSlides(framesDir) {
   return JSON.parse(res.stdout)
 }
 
+/** A place as a full path when written with `~` or `..`, which programs and permission checks do not follow. */
+async function place(p) {
+  if (!/^~([\\/]|$)/.test(p) && !p.split(/[\\/]/).includes('..')) return p
+  return (await fs.resolve(p)).replace(/\\/g, '/')
+}
+
 export function args(b) {
   return b
     .option('-h, --help', 'Show help')
@@ -211,6 +217,10 @@ export async function run(parsed) {
   const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help || !parsed.$command ? rune.helpSection(parsed.$command) : null)
   if (stop) return stop
   const cmd = parsed.$command
+  parsed = { ...parsed }
+  for (const key of ['source', 'video', 'dir', 'archive', 'out', 'pack']) {
+    if (typeof parsed[key] === 'string' && !/^https?:/i.test(parsed[key])) parsed[key] = await place(parsed[key])
+  }
 
   if (cmd === 'list') {
     const resolved = resolveProfile(parsed.profile, parsed.platform)
@@ -411,9 +421,9 @@ export async function run(parsed) {
       }
     } else {
       if (!(await fs.exists(parsed.source))) throw new Error(`Local video not found: ${parsed.source}`)
-      if (parsed.source !== videoTarget) {
-        await fs.copy(parsed.source, videoTarget)
-      }
+      // The type stays, as it tells a video, which has frames, from sound alone.
+      mediaTarget = joinPath(parsed.out, `source${/\.\w+$/.exec(parsed.source)?.[0].toLowerCase() ?? '.mp4'}`)
+      if (parsed.source !== mediaTarget) await fs.copy(parsed.source, mediaTarget)
     }
 
     await fs.write(joinPath(parsed.out, 'meta.json'), JSON.stringify(meta, null, 2))

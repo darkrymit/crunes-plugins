@@ -10,6 +10,9 @@
           "allow": [
             "fs.read:**",
             "fs.read:~/**",
+            "fs.read:/**",
+            "fs.read:C:/**",
+            "fs.read:D:/**",
             "fs.write:**",
             "fs.write:~/**",
             "fs.glob:**::*",
