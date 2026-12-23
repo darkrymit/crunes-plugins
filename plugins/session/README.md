@@ -23,8 +23,8 @@ Gemini keeps no local transcript, so `digest`, `stat` and `inspect` given a `gem
 
 ## Permissions
 
-- **`fs.glob`:** `~/.claude/projects::**/*.jsonl`, `~/.gemini/antigravity{,-cli,-ide}/brain::**/transcript.jsonl` (one grant each), `~/.codex/sessions::**/*.jsonl`, `~/.codex/archived_sessions::**/*.jsonl`, `~/.crunes/cache/gemini::*.jsonl` (cached Gemini web chats)
-- **`fs.read`:** `~/.claude/projects/**`, `~/.gemini/antigravity{,-cli,-ide}/brain/**` (one grant each), `~/.codex/sessions/**`, `~/.codex/archived_sessions/**`, `~/.crunes/cache/**`, `**`
+- **`fs.glob`:** `~/.claude*/projects::**/*.jsonl` and the search for those folders, `~/.pi/agent/sessions::*/*.jsonl`, `~/.gemini/antigravity{,-cli,-ide}/brain::**/transcript.jsonl` (one grant each), `~/.codex/sessions::**/*.jsonl`, `~/.codex/archived_sessions::**/*.jsonl`, `~/.crunes/cache/gemini::*.jsonl` (cached Gemini web chats)
+- **`fs.read`:** `~/.claude*/projects/**`, `~/.pi/agent/sessions/**`, `~/.gemini/antigravity{,-cli,-ide}/brain/**` (one grant each), `~/.codex/sessions/**`, `~/.codex/archived_sessions/**`, `~/.crunes/cache/**`, `**`
 - **`sqlite.read`:** `~/.gemini/antigravity{,-cli,-ide}/conversations` (token counts some Antigravity apps keep only there; opened read-only, needs `better-sqlite3`), plus `fs.read` on the same folders
 - **Compressed Codex transcripts:** `**/*.jsonl.zst` in both Codex folders
 - **`fs.write`:** `~/.crunes/cache/**`

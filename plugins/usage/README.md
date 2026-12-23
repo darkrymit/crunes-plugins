@@ -43,5 +43,6 @@ The plugin reads no sign-in files or tokens and opens no connections itself. On 
 
 ## Permissions
 
-- **`fs.read`, `fs.glob`:** whether a program is in one of the places above
+- **`fs.read`, `fs.glob`:** whether a program is in one of the places above, and which `~/.claude*` folders exist
+- **`env.read`:** `CLAUDE_CONFIG_DIR`
 - **`shell.run`:** only the three commands above, from the `PATH` or those places, and `command -v` to look on the `PATH`
