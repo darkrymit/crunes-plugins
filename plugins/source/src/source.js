@@ -161,6 +161,12 @@ async function lsRemoteHead(url, cwd) {
   return sha
 }
 
+/** A place as a full path when written with `~` or `..`, which programs and permission checks do not follow. */
+async function place(p) {
+  if (!/^~([\\/]|$)/.test(p) && !p.split(/[\\/]/).includes('..')) return p
+  return (await fs.resolve(p)).replace(/\\/g, '/')
+}
+
 async function readNow(source, { base, now, recorded }) {
   if (source.type === 'tiktok-channel' || source.type === 'youtube-channel') {
     const platform = source.type === 'tiktok-channel' ? 'tiktok' : 'youtube'
@@ -197,7 +203,7 @@ async function readNow(source, { base, now, recorded }) {
     if (isRemoteUrl(source.location)) {
       return { commit: await lsRemoteHead(source.location), against: 'upstream' }
     }
-    const repo = resolveRel(base, source.location)
+    const repo = await place(resolveRel(base, source.location))
     if (!(await fs.exists(repo))) throw new Error(`${source.location} not found`)
     const remotes = (await runCmd('git', ['-C', repo, 'remote'])).split(/\r?\n/).filter(Boolean)
     if (remotes.length) {
@@ -213,7 +219,7 @@ async function readNow(source, { base, now, recorded }) {
   }
 
   if (source.type === 'file') {
-    const target = resolveRel(base, source.location)
+    const target = await place(resolveRel(base, source.location))
     if (!(await fs.exists(target))) throw new Error(`${source.location} not found`)
     return { sha256: await sha256Target(target) }
   }
@@ -295,7 +301,8 @@ async function loadSourcesFile(file) {
   return data
 }
 
-export async function checkSources(file, { id, now = new Date() } = {}) {
+export async function checkSources(sourcesFile, { id, now = new Date() } = {}) {
+  const file = await place(sourcesFile)
   const data = await loadSourcesFile(file)
   const base = dirname(file)
   const rows = []
@@ -328,7 +335,9 @@ export async function checkSources(file, { id, now = new Date() } = {}) {
   return rows
 }
 
-export async function recordSources(file, { id, now = new Date() } = {}) {
+export async function recordSources(sourcesFile, { id, now = new Date() } = {}) {
+  if (!sourcesFile.endsWith('.json')) throw new SourceUsageError(`record writes only .json files; rename ${sourcesFile}`)
+  const file = await place(sourcesFile)
   const data = await loadSourcesFile(file)
   const base = dirname(file)
   const rows = []

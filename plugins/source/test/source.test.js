@@ -164,6 +164,36 @@ describe('source.rune.js (E2E isolate)', () => {
       assert.match(repos, /here\s+git-repo\s+recorded\s+\w+ \(local\)/)
       assert.match(repos, /clone\s+git-repo\s+recorded\s+\w+ \(upstream\)/)
       assert.match(repos, /art\s+file\s+recorded/)
+
+      // Installed with -g it serves any folder, so a place outside the current one has to work too.
+      const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
+      try {
+        fs.writeFileSync(path.join(far, 'far.txt'), 'far')
+        const places = JSON.stringify({ sources: [{ id: 'far', type: 'file', location: far }] })
+        fs.writeFileSync(path.join(tmp, 'far.json'), places)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'source', 'record', 'far.json']), /far\s+file\s+recorded/)
+        // Reading only: a sources file out there can be checked, not written. A home folder of its own keeps it out there.
+        const env = { ...process.env, HOME: tmp, USERPROFILE: tmp }
+        const listed = path.join(far, 'sources.json')
+        fs.writeFileSync(listed, places)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'source', 'check', listed], env), /far\s+file\s+new/)
+        assert.throws(() => runCrunes(tmp, ['-p', 'run', 'source', 'record', listed], env), /fs\.write:.* is not permitted/)
+        assert.equal(fs.readFileSync(listed, 'utf8'), places)
+      } finally {
+        fs.rmSync(far, { recursive: true, force: true })
+      }
+
+      // The sources file elsewhere, with places written relative to it or from the home folder.
+      const env = { ...process.env, HOME: tmp, USERPROFILE: tmp }
+      fs.mkdirSync(path.join(tmp, 'cfg'))
+      const list = { sources: [{ id: 'up', type: 'file', location: '../data.txt' }, { id: 'home', type: 'git-repo', location: '~/clone' }] }
+      fs.writeFileSync(path.join(tmp, 'cfg', 'sources.json'), JSON.stringify(list))
+      const elsewhere = runCrunes(tmp, ['-p', 'run', 'source', 'record', 'cfg/sources.json'], env)
+      assert.match(elsewhere, /up\s+file\s+recorded/)
+      assert.match(elsewhere, /home\s+git-repo\s+recorded/)
+
+      fs.writeFileSync(path.join(tmp, 'list.txt'), JSON.stringify(list))
+      assert.throws(() => runCrunes(tmp, ['-p', 'run', 'source', 'record', 'list.txt'], env), /record writes only \.json files/)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
