@@ -211,7 +211,7 @@ test('installs and runs TLC with only the grants plugin.json declares', () => {
     const env = withPath(bin, { HOME: tmp, USERPROFILE: tmp })
 
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'install'], env), /Installed .*tla2tools\.jar/)
-    assert.match(runCrunes(work, ['-p', 'run', 'tla', 'doctor'], env), /java: ok[\s\S]*tlc: jar/)
+    assert.match(runCrunes(work, ['-p', 'run', 'tla', 'doctor'], env), /^java +ok$[\s\S]*^tlc +jar/m)
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'check', 'Spec.tla', '--config', 'Spec.cfg'], env), /Violation: Invariant Inv violated/)
 
     fs.mkdirSync(path.join(work, 'sub'))

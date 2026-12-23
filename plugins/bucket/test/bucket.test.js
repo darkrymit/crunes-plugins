@@ -131,7 +131,7 @@ describe('bucket.rune.js (E2E isolate)', () => {
 
       const fresh = runCrunes(workDir, ['-p', 'run', 'bucket', 'new', 'fresh', '--git'], env)
       assert.match(fresh, /fresh/)
-      assert.match(runCrunes(workDir, ['-p', 'run', 'bucket', 'info', 'fresh'], env), /git: .*0 unpushed/)
+      assert.match(runCrunes(workDir, ['-p', 'run', 'bucket', 'info', 'fresh'], env), /^git +.*0 unpushed/m)
 
       const pushed = repo('pushed')
       fs.writeFileSync(path.join(pushed, '.gitignore'), '.env\n')

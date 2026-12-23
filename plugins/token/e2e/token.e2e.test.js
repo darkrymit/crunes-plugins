@@ -35,14 +35,14 @@ describe('token rune, run by crunes', () => {
       const single = runCrunes(tmp, ['-p', 'run', 'token', 'count', 'sample.txt'])
       assert.match(single, /^Target\tOpenAI tokens\tClaude tokens\tChars\tLines\nsample\.txt\t\d+\t\d+\t/m)
 
-      assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', '.crunes/../sample.txt']), /\.crunes\/\.\.\/sample\.txt: ~/)
+      assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', '.crunes/../sample.txt']), /^\.crunes\/\.\.\/sample\.txt\t\d+\t/m)
 
       // Installed with -g it serves any folder, so a place outside the current one has to work too.
       const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
       try {
         fs.writeFileSync(path.join(far, 'far.txt'), 'some words\n')
-        assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', path.join(far, 'far.txt')]), /far\.txt: ~/)
-        assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', far]), /far\.txt: ~/)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', path.join(far, 'far.txt')]), /far\.txt\t\d+\t/)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', far]), /far\.txt\t\d+\t/)
       } finally {
         fs.rmSync(far, { recursive: true, force: true })
       }

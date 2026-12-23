@@ -229,7 +229,7 @@ describe('outline.rune.js (E2E isolate)', () => {
       assert.ok(folder.indexOf('// mod/a/deep.py') !== -1 && folder.indexOf('// mod/a/deep.py') < folder.indexOf('// mod/b.js'))
       assert.match(folder, /function b\(\) \{ \/\* \.\.\. \*\/ \}/)
       assert.doesNotMatch(folder, /notes|endored/)
-      assert.match(folder, /! no supported code files in: docs/)
+      assert.match(folder, /^- no supported code files in: docs$/m)
       assert.match(runCrunes(tmp, ['-p', 'run', 'outline', 'show', '.']), /^\/\/ mod\/b\.js$/m)
 
       // Installed with -g it serves any folder, so a place outside the current one has to work too.
@@ -252,7 +252,7 @@ describe('outline.rune.js (E2E isolate)', () => {
       fs.writeFileSync(configFile, JSON.stringify(config))
       const mixed = runCrunes(tmp, ['-p', 'run', 'outline', 'show', 'app.js', 'mod'])
       assert.match(mixed, /function main\(\)/)
-      assert.match(mixed, /! skipping folder mod: .*not permitted/)
+      assert.match(mixed, /^- skipping folder mod: .*not permitted/m)
       assert.throws(() => runCrunes(tmp, ['-p', 'run', 'outline', 'show', 'mod']), /not permitted/)
 
       const piped = runCrunes(tmp, ['-p', 'run', 'outline', 'show', '-'], 'function hi() {\n  return 1\n}\n')

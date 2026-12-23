@@ -140,7 +140,7 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       // Deleted by hand: listed as such, not creatable over, and removable, which frees the branch.
       runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'gone'], env)
       fs.rmSync(path.join(repo, 'toolkit', 'workspaces', 'gone'), { recursive: true })
-      assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'list'], env), /`gone` \| `gone` \| missing/)
+      assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'list'], env), /^gone\tgone\tmissing\t/m)
       assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'gone'], env), /workspace remove gone/)
       assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'prep', 'gone'], env), /workspace remove gone/)
       assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'gone'], env), /Removed workspace/)
@@ -191,7 +191,7 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       const inside = path.join(repo, 'toolkit', 'workspaces', 'task')
       assert.throws(() => ws(inside, 'new', 'nested'), /inside the workspace/)
       assert.throws(() => ws(sub, 'remove', 'task'), /toolkit\/workspaces\/task[\s\S]*run it from/)
-      assert.match(ws(sub, 'list'), /`task-2`/)
+      assert.match(ws(sub, 'list'), /^task-2\t/m)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
     }
