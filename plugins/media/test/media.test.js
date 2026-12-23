@@ -243,15 +243,36 @@ describe('media.rune.js (E2E isolate)', () => {
       fakeProgram(bin, 'ffmpeg', 'exit 0')
       fakeProgram(bin, 'gallery-dl', 'for a; do [ "$p" = -D ] && d="$a"; p="$a"; done; mkdir -p "$d"; echo x > "$d/001.jpg"')
       fakeProgram(bin, 'uv', `case "$*" in
+  *transcribe.py*null) echo 'no such file: null' >&2; exit 1;;
   *transcribe.py*) echo '{"segments":[{"start":0,"end":1,"text":"spoken words"}],"duration_s":1}';;
   *ocr.py*) echo '{"slides":[{"file":"slide-01.jpg","text":"text on the slide"}]}';;
 esac`)
-      const media = (...args) => runCrunes(work, ['-p', 'run', 'media', ...args], withPath(bin, { CRUNES_STORE: storeDir }))
+      const media = (...args) => runCrunes(work, ['-p', 'run', 'media', ...args], withPath(bin, { CRUNES_STORE: storeDir, HOME: tmp, USERPROFILE: tmp }))
 
       fs.writeFileSync(path.join(work, 'clip.mp4'), 'x')
       assert.match(media('list', '@someone', '--platform', 'youtube'), /abc.*Clip/)
       assert.match(media('frames', 'clip.mp4', '-o', 'f', '--from', '0', '--to', '1'), /Extracted 2 frames/)
       assert.match(media('transcribe', 'clip.mp4'), /spoken words/)
+      assert.match(media('prep', 'clip.mp4', '-o', 'local'), /spoken words/)
+      assert.ok(fs.existsSync(path.join(work, 'local', 'source.mp4')))
+      // Sound alone keeps its type, so no frames are asked of it.
+      fs.writeFileSync(path.join(work, 'talk.mp3'), 'x')
+      assert.match(media('prep', 'talk.mp3', '-o', 'sound'), /\(0 frames/)
+      assert.ok(fs.existsSync(path.join(work, 'sound', 'source.mp3')))
+      // Installed with -g it reads a video anywhere, but writes only here and in the home folder.
+      const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
+      try {
+        fs.writeFileSync(path.join(far, 'far.mp4'), 'x')
+        assert.match(media('frames', path.join(far, 'far.mp4'), '-o', 'far', '--from', '0', '--to', '1'), /Extracted 2 frames/)
+        assert.throws(() => media('frames', 'clip.mp4', '-o', path.join(far, 'out'), '--from', '0', '--to', '1'), /fs\.write:.* is not permitted/)
+        assert.deepEqual(fs.readdirSync(far), ['far.mp4'])
+      } finally {
+        fs.rmSync(far, { recursive: true, force: true })
+      }
+      // Places outside the project, written the short ways.
+      fs.writeFileSync(path.join(tmp, 'home.mp4'), 'x')
+      assert.match(media('frames', '~/home.mp4', '-o', '../frames-out', '--from', '0', '--to', '1'), /Extracted 2 frames/)
+      assert.ok(fs.existsSync(path.join(tmp, 'frames-out', 'frames')))
       assert.match(media('prep', 'https://www.tiktok.com/@someone/photo/1', '-o', 'gallery'), /text on the slide/)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
