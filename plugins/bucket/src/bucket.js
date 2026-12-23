@@ -15,7 +15,7 @@ async function readHead(p, lines) {
 }
 
 async function previewDir(dir) {
-  const files = await fs.glob('**/*', { cwd: dir })
+  const files = await fs.glob('**/*', { cwd: dir, dot: true })
   let bytes = 0
   for (const f of files.slice(0, 1000)) {
     try {
@@ -23,7 +23,7 @@ async function previewDir(dir) {
       if (st && st.isFile) bytes += st.size
     } catch {}
   }
-  return { files: files.length, bytes, capped: false }
+  return { files: files.length, bytes, capped: files.length > 1000 }
 }
 
 async function gitExec(dir, args) {
@@ -39,12 +39,17 @@ async function gitInit(dir) {
 async function gitState(dir) {
   if (!(await fs.exists(`${dir}/.git`))) return null
   const porcelain = await gitExec(dir, ['status', '--porcelain'])
-  const unpushed = await gitExec(dir, ['rev-list', '--count', '--branches', '--not', '--remotes'])
+  // HEAD is named beside the branches because a detached one is on none of them; it is absent in an empty repository.
+  const head = await gitExec(dir, ['rev-parse', '--verify', '--quiet', 'HEAD'])
+  const unpushed = await gitExec(dir, ['rev-list', '--count', '--branches', ...(head ? ['HEAD'] : []), '--not', '--remotes'])
+  const stashes = await gitExec(dir, ['stash', 'list'])
   return {
     branch: await gitExec(dir, ['rev-parse', '--abbrev-ref', 'HEAD']),
     remote: await gitExec(dir, ['remote', 'get-url', 'origin']),
     dirty: porcelain ? porcelain.split('\n').length : 0,
     unpushed: Number(unpushed) || 0,
+    stashes: stashes ? stashes.split('\n').length : 0,
+    unreadable: [porcelain, unpushed, stashes].includes(null),
   }
 }
 
@@ -122,7 +127,7 @@ async function readReadmeInfo(dir) {
     const st = await safeStat(full)
     if (st && st.isFile) {
       const text = await readHead(full, 500)
-      return { ...parseReadme(text), stamp: { file: hit, mtimeMs: st.mtimeMs, size: st.size } }
+      return { ...parseReadme(text), stamp: { file: hit, mtime: st.mtime, size: st.size } }
     }
   }
   return { title: '', summary: '', stamp: null }
@@ -130,7 +135,7 @@ async function readReadmeInfo(dir) {
 
 function sameStamp(a, b) {
   if (!a || !b) return a === b
-  return a.file === b.file && a.mtimeMs === b.mtimeMs && a.size === b.size
+  return a.file === b.file && a.mtime === b.mtime && a.size === b.size
 }
 
 async function checkBucket(reg, b) {
@@ -337,16 +342,31 @@ export async function infoBucket(reg, id) {
   return { ...b, git: await gitState(b.path) }
 }
 
+/** Every git repository or worktree at or under `dir`; a worktree has a `.git` file instead of a folder. */
+async function findRepos(dir) {
+  const opts = { cwd: dir, dot: true, ignore: ['**/node_modules/**'] }
+  const marks = [...(await fs.glob('**/.git', opts)), ...(await fs.glob('**/.git', { ...opts, onlyDirectories: true }))]
+  return marks.map(m => normalizePath(joinPath(dir, m.replace(/\/$/, '')).slice(0, -'/.git'.length)))
+}
+
 export async function deleteBucketPlan(reg, id) {
   const b = await requireVisible(reg, id)
   const abs = normalizePath(b.path)
   const home = normalizePath(await fs.resolve('~'))
-  if (abs === '/' || /^[a-zA-Z]:$/.test(abs) || samePath(abs, home, isWin())) {
-    throw new Error(`refusing to delete ${b.path}: a drive root or the home folder`)
+  if (abs === '/' || /^[a-zA-Z]:$/.test(abs) || samePath(abs, home.slice(0, abs.length), isWin()) && /^(\/|$)/.test(home.slice(abs.length))) {
+    throw new Error(`refusing to delete ${b.path}: a drive root, the home folder or a folder holding it`)
   }
-  const g = await gitState(b.path)
-  if (g && g.dirty) throw new Error(`refusing to delete ${b.id}: ${g.dirty} uncommitted change(s) in ${b.path}`)
-  if (g && g.unpushed) throw new Error(`refusing to delete ${b.id}: ${g.unpushed} commit(s) not on any remote in ${b.path}`)
+  for (const dir of await findRepos(abs)) {
+    const g = await gitState(dir)
+    const refuse = why => {
+      throw new Error(`refusing to delete ${b.id}: ${why} ${dir}`)
+    }
+    // Checked first: with git failing, the counts below are 0 because nothing could be counted.
+    if (g.unreadable) refuse('git cannot read')
+    if (g.dirty) refuse(`${g.dirty} uncommitted change(s) in`)
+    if (g.unpushed) refuse(`${g.unpushed} commit(s) not on any remote in`)
+    if (g.stashes) refuse(`${g.stashes} stash(es) in`)
+  }
   const stats = await previewDir(b.path)
   return { bucket: b, ...stats }
 }

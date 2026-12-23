@@ -53,7 +53,7 @@ export function args(b) {
     .command('deregister', 'Drop a bucket from the index; its folder is untouched', c => {
       c.positional('<id>', 'Bucket id')
     })
-    .command('delete', 'Delete the folder and deregister; refuses dirty git work', c => {
+    .command('delete', 'Delete the folder and deregister; refuses while it holds git work found nowhere else', c => {
       c.positional('<id>', 'Bucket id')
        .option('--dry-run', 'Show what would be deleted, delete nothing', false)
        .option('-y, --yes', 'Confirm deletion', false)
@@ -124,7 +124,7 @@ export async function run(parsed) {
 
     if (cmd === 'delete') {
       const plan = await deleteBucketPlan(reg, parsed.id)
-      const size = `${plan.files} files, ${fmtBytes(plan.bytes)}`
+      const size = `${plan.files} files, ${plan.capped ? 'over ' : ''}${fmtBytes(plan.bytes)}`
       if (parsed['dry-run'] || parsed.dryRun) {
         return [section.create('bucket:delete', { type: 'markdown', content: `would delete ${plan.bucket.path} (${size})` })]
       }
@@ -148,7 +148,7 @@ export async function run(parsed) {
       const lines = [row(b)]
       if (b.readme && b.readme.summary) lines.push(`  ${b.readme.summary}`)
       if (b.git) {
-        lines.push(`  git: ${b.git.branch || '-'} · ${b.git.dirty} uncommitted · ${b.git.unpushed} unpushed · ${b.git.remote || 'no remote'}`)
+        lines.push(b.git.unreadable ? '  git: cannot be read' : `  git: ${b.git.branch || '-'} · ${b.git.dirty} uncommitted · ${b.git.unpushed} unpushed · ${b.git.stashes} stashed · ${b.git.remote || 'no remote'}`)
       }
       return [section.create('bucket:info', { type: 'markdown', content: lines.join('\n'), bucket: b })]
     }
