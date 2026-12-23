@@ -1,11 +1,11 @@
 import { env, fs, os, rune, section, shell } from '@utils'
-import { EXTENSION_ROOTS, PLACES, claudeToolLabel, formatTable, parseAgy, parseClaude, parseCodex, pickNewest } from './usage.js'
+import { EXTENSION_ROOTS, PLACES, claudeToolLabel, parseAgy, parseClaude, parseCodex, pickNewest, usageTable } from './usage.js'
 
 const TIMEOUT_MS = 30000
 const CLIENT = { name: 'crunes-usage', title: 'crunes usage', version: '1.0.0' }
 
 function failure(tool, reason) {
-  return { tool, limit: '-', left: null, resetsAt: null, note: reason }
+  return { tool, limit: null, left: null, resetsAt: null, note: reason }
 }
 
 // The command that starts a tool: from the PATH, else from a folder it is known to install to.
@@ -166,5 +166,5 @@ export async function run(parsed) {
       return [failure(n, err.message)]
     }
   }))
-  return [section.create('usage', { type: 'markdown', content: formatTable(groups.flat()) })]
+  return [section.create('usage', usageTable(groups.flat()))]
 }

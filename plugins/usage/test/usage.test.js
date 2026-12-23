@@ -5,7 +5,6 @@ import {
   EXTENSION_ROOTS,
   PLACES,
   claudeToolLabel,
-  formatTable,
   leftPercent,
   parseAgy,
   parseClaude,
@@ -13,6 +12,7 @@ import {
   parseCodex,
   pickNewest,
   pacePercent,
+  usageTable,
   windowLabel,
 } from '../src/usage.js'
 
@@ -187,39 +187,36 @@ describe('pacePercent (pure unit)', () => {
   })
 })
 
-describe('formatTable (pure unit)', () => {
+describe('usageTable (pure unit)', () => {
   const WEEK = 7 * 24 * 3600 * 1000
 
-  it('shows Spent, Pace and Left, and marks a spend over pace by more than 10 points', () => {
-    const table = formatTable([
+  it('gives Spent, Pace and Left as numbers, and notes a spend over pace by more than 10 points', () => {
+    const { rows } = usageTable([
       { tool: 'claude', limit: 'weekly', left: 60, resetsAt: NOW + WEEK * 0.8, windowMs: WEEK },
       { tool: 'codex', limit: 'weekly', left: 80, resetsAt: NOW + WEEK * 0.55, windowMs: WEEK },
       { tool: 'agy', limit: 'weekly', left: 80, resetsAt: NOW + WEEK * 0.8, windowMs: WEEK },
-    ], NOW).split('\n')
-    assert.deepEqual(rowsCells(table[2]).slice(2, 5), ['40%', '20% ⚠', '60%'])
-    assert.equal(rowsCells(table[3])[3], '45%')
-    assert.equal(rowsCells(table[4])[3], '20%') // exactly on pace: no marker
-  })
-
-  it('shows no pace and no marker until 10% of the window has passed', () => {
-    const [, , fresh] = formatTable([{ tool: 'agy', limit: 'weekly', left: 50, resetsAt: NOW + WEEK * 0.95, windowMs: WEEK }], NOW).split('\n')
-    assert.deepEqual(rowsCells(fresh).slice(2, 5), ['50%', '-', '50%'])
-  })
-
-  it('shows a dash for an absent reset and the note in the reset column', () => {
-    const table = formatTable([
-      { tool: 'codex', limit: '5-hour', left: 60, resetsAt: null },
-      { tool: 'claude', limit: '-', left: null, resetsAt: null, note: 'claude failed | exit 1' },
     ], NOW)
-    const rows = table.split('\n')
-    assert.equal(rows[2], '| codex | 5-hour | 40% | - | 60% | - |')
-    assert.equal(rows[3], '| claude | - | unknown | - | unknown | claude failed / exit 1 |')
+    assert.deepEqual(rows[0].slice(2, 5), [40, 20, 60])
+    assert.deepEqual(rows.map(r => r[3]), [20, 45, 20])
+    assert.deepEqual(rows.map(r => r[6]), ['⚠ over pace', null, null]) // agy is exactly on pace
+  })
+
+  it('gives no pace and no note until 10% of the window has passed', () => {
+    const { rows: [fresh] } = usageTable([{ tool: 'agy', limit: 'weekly', left: 50, resetsAt: NOW + WEEK * 0.95, windowMs: WEEK }], NOW)
+    assert.deepEqual(fresh.slice(2, 5), [50, null, 50])
+    assert.equal(fresh[6], null)
+  })
+
+  it('leaves out what is unknown and says why a tool gave nothing, on one line', () => {
+    const { columns, rows } = usageTable([
+      { tool: 'codex', limit: '5-hour', left: 60, resetsAt: null },
+      { tool: 'claude', limit: null, left: null, resetsAt: null, note: 'claude failed\n| exit 1' },
+    ], NOW)
+    assert.deepEqual(rows[0], ['codex', '5-hour', 40, null, 60, null, null])
+    assert.deepEqual(rows[1], ['claude', null, null, null, null, null, 'claude failed | exit 1'])
+    assert.equal(columns.length, rows[0].length)
   })
 })
-
-function rowsCells(line) {
-  return line.split('|').slice(1, -1).map(c => c.trim())
-}
 
 describe('claudeToolLabel (pure unit)', () => {
   it('labels the default folder as claude and named folders with their suffix', () => {
