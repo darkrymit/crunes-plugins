@@ -9,7 +9,8 @@
         "permissions": {
           "allow": [
             "fs.read:.",
-            "fs.read:**"
+            "fs.read:**",
+            "fs.glob:**::**/*"
           ],
           "deny": []
         }

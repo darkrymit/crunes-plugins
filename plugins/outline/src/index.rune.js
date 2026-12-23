@@ -1,11 +1,20 @@
 import { fs, rune, section, stdin } from '@utils'
-import { outlineSource } from './outline.js'
+import { isSupported, outlineSource } from './outline.js'
+
+async function listCodeFiles(dir) {
+  const matched = await fs.glob('**/*', { cwd: dir, ignore: ['**/node_modules/**', '**/.git/**'] })
+  const prefix = dir.replace(/[/\\]+$/, '')
+  return matched
+    .filter(isSupported)
+    .sort()
+    .map(m => (prefix === '.' ? m : `${prefix}/${m}`))
+}
 
 export function args(b) {
   return b
     .option('-h, --help', 'Show help')
     .command('show', 'Print structural code outline for files or piped stdin', c => {
-      c.positional('[targets...]', 'Files or - for piped stdin')
+      c.positional('[targets...]', 'Files, folders, or - for piped stdin')
        .option('-c, --comments', 'Preserve comments and docstrings (default: false)', false)
        .option('-i, --imports', 'Preserve import statements (default: false)', false)
     })
@@ -22,7 +31,7 @@ export async function run(parsed) {
 
   if (targets.length === 0 || (targets.length === 1 && targets[0] === '-')) {
     if (stdin.isTTY && targets.length === 0) {
-      throw new Error('no target file provided and stdin is a TTY. Usage: crunes -p run outline show <files...> or cat file | crunes -p run outline show -')
+      throw new Error('no target file provided and stdin is a TTY. Usage: crunes -p run outline show <files or folders...> or cat file | crunes -p run outline show -')
     }
     const content = await stdin.read()
     if (content == null) {
@@ -39,9 +48,9 @@ export async function run(parsed) {
     ]
   }
 
-  const outBlocks = []
-  const files = []
+  const paths = []
   const warnings = []
+  let hasFolder = false
 
   for (const target of targets) {
     let st
@@ -56,14 +65,23 @@ export async function run(parsed) {
     }
 
     if (st.isDirectory) {
-      warnings.push(`skipping directory (specify files): ${target}`)
-      continue
+      hasFolder = true
+      const found = await listCodeFiles(target)
+      if (found.length === 0) warnings.push(`no supported code files in: ${target}`)
+      paths.push(...found)
+    } else {
+      paths.push(target)
     }
+  }
 
+  const outBlocks = []
+  const files = []
+
+  for (const target of paths) {
     const content = await fs.read(target)
     const outlined = outlineSource(content, target, options)
     files.push({ target, lines: outlined ? outlined.split('\n').length : 0 })
-    if (targets.length > 1) {
+    if (targets.length > 1 || hasFolder) {
       outBlocks.push(`// ${target}\n${outlined}`)
     } else {
       outBlocks.push(outlined)
