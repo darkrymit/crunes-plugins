@@ -21,4 +21,4 @@ Installed globally with `-g` (`crunes plugin install crunes-plugins@token -g`), 
 
 ## Permissions
 
-Declares `fs.read:.`, `fs.read:**`, and `fs.glob:**::**/*`. Piped `stdin` uses `@utils` `stdin` with no extra grant.
+Declares `fs.read` and `fs.glob` everywhere, since a global tool is run from one folder on files in another; nothing else. Piped `stdin` uses `@utils` `stdin` with no extra grant.

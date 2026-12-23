@@ -1,10 +1,13 @@
 import { fs, rune, section, stdin } from '@utils'
 import { estimateTokens, formatLine, formatNumber } from './estimate.js'
 
+// A path through `..` is checked as written and refused even inside the project; its full form is not.
+const plain = p => (p.split(/[\\/]/).includes('..') ? fs.resolve(p) : p)
+
 async function collectFiles(target) {
   let st
   try {
-    st = await fs.stat(target)
+    st = await fs.stat(await plain(target))
   } catch (err) {
     if (err && err.code === 'ENOENT') return []
     throw err
@@ -14,7 +17,7 @@ async function collectFiles(target) {
 
   if (st.isDirectory) {
     const matched = await fs.glob('**/*', {
-      cwd: target,
+      cwd: await plain(target),
       ignore: ['**/node_modules/**', '**/.git/**'],
     })
     const prefix = target.replace(/[/\\]+$/, '')
@@ -91,7 +94,7 @@ export async function run(parsed) {
   let totalClaude = 0
 
   for (const file of allFiles) {
-    const content = await fs.read(file)
+    const content = await fs.read(await plain(file))
     const stats = estimateTokens(content)
     const overBudget = Boolean(warnLimit && stats.claude > warnLimit)
 

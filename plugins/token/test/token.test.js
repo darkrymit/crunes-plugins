@@ -69,6 +69,18 @@ describe('token.rune.js (E2E isolate)', () => {
       const single = runCrunes(tmp, ['-p', 'run', 'token', 'count', 'sample.txt'])
       assert.match(single, /sample\.txt: ~\d+ tok \(Claude ~\d+\)/)
 
+      assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', '.crunes/../sample.txt']), /\.crunes\/\.\.\/sample\.txt: ~/)
+
+      // Installed with -g it serves any folder, so a place outside the current one has to work too.
+      const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
+      try {
+        fs.writeFileSync(path.join(far, 'far.txt'), 'some words\n')
+        assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', path.join(far, 'far.txt')]), /far\.txt: ~/)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'token', 'count', far]), /far\.txt: ~/)
+      } finally {
+        fs.rmSync(far, { recursive: true, force: true })
+      }
+
       const warned = runCrunes(tmp, ['-p', 'run', 'token', 'count', 'sample.txt', '--warn', '1'])
       assert.match(warned, /! sample\.txt exceeds token budget of 1/)
 
