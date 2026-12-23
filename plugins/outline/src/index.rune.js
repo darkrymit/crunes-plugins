@@ -4,8 +4,11 @@ import { outlineSource } from './outline.js'
 // Every key of EXT_MAP. Spelled out because plugin.json has to grant this very string.
 const CODE_FILES = '**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}'
 
+// A path through `..` is checked as written and refused even inside the project; its full form is not.
+const plain = p => (p.split(/[\\/]/).includes('..') ? fs.resolve(p) : p)
+
 async function listCodeFiles(dir) {
-  const matched = await fs.glob(CODE_FILES, { cwd: dir, ignore: ['**/node_modules/**', '**/.git/**'] })
+  const matched = await fs.glob(CODE_FILES, { cwd: await plain(dir), ignore: ['**/node_modules/**', '**/.git/**'] })
   const prefix = dir.replace(/[/\\]+$/, '')
   return matched
     .sort()
@@ -57,7 +60,7 @@ export async function run(parsed) {
   for (const target of targets) {
     let st
     try {
-      st = await fs.stat(target)
+      st = await fs.stat(await plain(target))
     } catch (err) {
       if (err && err.code === 'ENOENT') {
         warnings.push(`target not found: ${target}`)
@@ -68,7 +71,14 @@ export async function run(parsed) {
 
     if (st.isDirectory) {
       hasFolder = true
-      const found = await listCodeFiles(target)
+      let found
+      try {
+        found = await listCodeFiles(target)
+      } catch (err) {
+        // A project whose own `allow` lacks the listing grant still gets the files it named.
+        warnings.push(`skipping folder ${target}: ${err.message}`)
+        continue
+      }
       if (found.length === 0) warnings.push(`no supported code files in: ${target}`)
       paths.push(...found)
     } else {
@@ -80,7 +90,7 @@ export async function run(parsed) {
   const files = []
 
   for (const target of paths) {
-    const content = await fs.read(target)
+    const content = await fs.read(await plain(target))
     const outlined = outlineSource(content, target, options)
     files.push({ target, lines: outlined ? outlined.split('\n').length : 0 })
     if (targets.length > 1 || hasFolder) {

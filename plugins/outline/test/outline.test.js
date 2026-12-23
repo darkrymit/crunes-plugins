@@ -232,6 +232,29 @@ describe('outline.rune.js (E2E isolate)', () => {
       assert.match(folder, /! no supported code files in: docs/)
       assert.match(runCrunes(tmp, ['-p', 'run', 'outline', 'show', '.']), /^\/\/ mod\/b\.js$/m)
 
+      // Installed with -g it serves any folder, so a place outside the current one has to work too.
+      const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
+      try {
+        fs.writeFileSync(path.join(far, 'far.js'), 'function distant() {\n  return 1\n}\n')
+        assert.match(runCrunes(tmp, ['-p', 'run', 'outline', 'show', path.join(far, 'far.js')]), /function distant\(\)/)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'outline', 'show', far]), /function distant\(\)/)
+      } finally {
+        fs.rmSync(far, { recursive: true, force: true })
+      }
+
+      const inside = runCrunes(tmp, ['-p', 'run', 'outline', 'show', 'docs/../app.js'])
+      assert.match(inside, /function main\(\)/)
+
+      // A project with a list of its own from before folders worked still gets its files.
+      const configFile = path.join(tmp, '.crunes', 'config.json')
+      const config = JSON.parse(fs.readFileSync(configFile, 'utf8'))
+      config.runes.outline.run.permissions = { allow: ['fs.read:.', 'fs.read:**'] }
+      fs.writeFileSync(configFile, JSON.stringify(config))
+      const mixed = runCrunes(tmp, ['-p', 'run', 'outline', 'show', 'app.js', 'mod'])
+      assert.match(mixed, /function main\(\)/)
+      assert.match(mixed, /! skipping folder mod: .*not permitted/)
+      assert.throws(() => runCrunes(tmp, ['-p', 'run', 'outline', 'show', 'mod']), /not permitted/)
+
       const piped = runCrunes(tmp, ['-p', 'run', 'outline', 'show', '-'], 'function hi() {\n  return 1\n}\n')
       assert.match(piped, /function hi\(\) \{ \/\* \.\.\. \*\/ \}/)
     } finally {

@@ -15,5 +15,7 @@ A folder prints every supported code file under it, each headed by its path, wit
 
 ## Permissions
 
-- **`fs.read`:** `.`, `**` (read target files and directory stats)
-- **`fs.glob`:** `**/*` for the supported code file types only (list the code files of a folder target)
+- **`fs.read`:** everywhere, because installed with `-g` it is used from any folder on files in any other
+- **`fs.glob`:** likewise, for the supported code file types only (the code files of a folder target)
+
+It only reads: it cannot write, run commands or use the network.
