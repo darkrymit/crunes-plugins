@@ -75,6 +75,11 @@ describe('token.rune.js (E2E isolate)', () => {
       const dir = runCrunes(tmp, ['-p', 'run', 'token', 'count', '.', '--model', 'claude'])
       assert.match(dir, /Total: ~\d+ tok \(Claude ~\d+\) across 2 files/)
 
+      fs.mkdirSync(path.join(tmp, 'pkg', 'node_modules', 'dep'), { recursive: true })
+      fs.writeFileSync(path.join(tmp, 'pkg', 'node_modules', 'dep', 'index.js'), 'vendored\n', 'utf8')
+      const nested = runCrunes(tmp, ['-p', 'run', 'token', 'count', '.', '--model', 'claude'])
+      assert.doesNotMatch(nested, /node_modules/)
+
       const piped = runCrunes(tmp, ['-p', 'run', 'token', 'count', '-'], 'Hello from piped stdin test stream\n')
       assert.match(piped, /stdin: ~\d+ tok \(Claude ~\d+\) \| 35 chars \| 2 lines/)
     } finally {
