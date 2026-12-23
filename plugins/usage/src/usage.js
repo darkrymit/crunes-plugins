@@ -190,7 +190,7 @@ export function parseClaude(text, now) {
 }
 
 export function formatReset(ms) {
-  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '-'
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null
   return new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
@@ -200,21 +200,20 @@ export function pacePercent(windowMs, resetsAt, now) {
   return Math.min(100, Math.max(0, (1 - (resetsAt - now) / windowMs) * 100))
 }
 
-// row: { tool, limit, left, resetsAt, windowMs, note }. A note replaces the reset column (used for failures).
-// Spent is percent used; Pace is the spend with even use so far, shown once 10% of the window has passed;
-// ⚠ marks a spend over Pace by more than 10 points.
-export function formatTable(rows, now = Date.now()) {
-  const lines = ['| Tool | Limit | Spent | Pace | Left | Resets (local) |', '|---|---|---|---|---|---|']
-  for (const r of rows) {
-    const known = typeof r.left === 'number'
-    const spent = known ? 100 - r.left : null
-    const rawPace = pacePercent(r.windowMs, r.resetsAt, now)
-    const pace = rawPace !== null && rawPace >= MIN_PACE_PERCENT ? rawPace : null
-    const spentCell = known ? `${Math.round(spent)}%` : 'unknown'
-    const paceCell = pace === null ? '-' : `${Math.round(pace)}%${known && spent - pace > OVER_PACE_POINTS ? ' ⚠' : ''}`
-    const left = known ? `${Math.round(r.left)}%` : 'unknown'
-    const last = r.note ? r.note.replace(/\|/g, '/') : formatReset(r.resetsAt)
-    lines.push(`| ${r.tool} | ${r.limit ?? '-'} | ${spentCell} | ${paceCell} | ${left} | ${last} |`)
+// row: { tool, limit, left, resetsAt, windowMs, note }. A note says why a tool gave no numbers.
+// Spent is percent used; Pace is the spend with even use so far, given once 10% of the window has passed;
+// the note marks a spend over Pace by more than 10 points. What is unknown is null: an empty cell in text.
+export function usageTable(rows, now = Date.now()) {
+  return {
+    type: 'table',
+    columns: ['Tool', 'Limit', 'Spent %', 'Pace %', 'Left %', 'Resets (local)', 'Note'],
+    rows: rows.map(r => {
+      const spent = typeof r.left === 'number' ? 100 - r.left : null
+      const rawPace = pacePercent(r.windowMs, r.resetsAt, now)
+      const pace = rawPace !== null && rawPace >= MIN_PACE_PERCENT ? rawPace : null
+      const overPace = spent !== null && pace !== null && spent - pace > OVER_PACE_POINTS
+      const round = n => (n === null ? null : Math.round(n))
+      return [r.tool, r.limit ?? null, round(spent), round(pace), round(r.left ?? null), formatReset(r.resetsAt), r.note?.replace(/\s+/g, ' ') ?? (overPace ? '⚠ over pace' : null)]
+    }),
   }
-  return lines.join('\n')
 }
