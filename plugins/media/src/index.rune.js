@@ -5,6 +5,7 @@ import {
   extractGalleryMeta,
   flattenEntries,
   frameName,
+  frameSeconds,
   parseVtt,
   pickFrameTimes,
   resolveProfile,
@@ -111,7 +112,7 @@ async function extractSingleFrame(videoPath, outDir, seconds) {
 }
 
 async function transcribeWithWhisper(videoPath, model = 'medium') {
-  const scriptPath = await fs.resolve('@plugin/scripts/transcribe.py')
+  const scriptPath = (await fs.resolve('@plugin/scripts/transcribe.py')).replace(/\\/g, '/')
   if (!(await fs.exists('@plugin/scripts/transcribe.py'))) {
     throw new Error(`transcribe.py script not found at ${scriptPath}`)
   }
@@ -141,7 +142,7 @@ async function resolveScript(relPath) {
 }
 
 async function ocrSlides(framesDir) {
-  const scriptPath = await resolveScript('scripts/ocr.py')
+  const scriptPath = (await resolveScript('scripts/ocr.py')).replace(/\\/g, '/')
   const prefix = (await hasBin('uv'))
     ? 'uv run --with rapidocr-onnxruntime --with pillow python -X utf8 -I'
     : 'python -X utf8 -I'
@@ -154,6 +155,12 @@ async function ocrSlides(framesDir) {
     throw new Error(`ocr exited with code ${res.exitCode}: ${(res.stderr || res.stdout || '').trim()}`)
   }
   return JSON.parse(res.stdout)
+}
+
+/** A place as a full path when written with `~` or `..`, which programs and permission checks do not follow. */
+async function place(p) {
+  if (!/^~([\\/]|$)/.test(p) && !p.split(/[\\/]/).includes('..')) return p
+  return (await fs.resolve(p)).replace(/\\/g, '/')
 }
 
 export function args(b) {
@@ -210,6 +217,10 @@ export async function run(parsed) {
   const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help || !parsed.$command ? rune.helpSection(parsed.$command) : null)
   if (stop) return stop
   const cmd = parsed.$command
+  parsed = { ...parsed }
+  for (const key of ['source', 'video', 'dir', 'archive', 'out', 'pack']) {
+    if (typeof parsed[key] === 'string' && !/^https?:/i.test(parsed[key])) parsed[key] = await place(parsed[key])
+  }
 
   if (cmd === 'list') {
     const resolved = resolveProfile(parsed.profile, parsed.platform)
@@ -243,14 +254,16 @@ export async function run(parsed) {
     if (isNaN(from) || isNaN(to) || from < 0 || to <= from) {
       throw new Error('--from <seconds> and --to <seconds> must be positive numbers with to > from')
     }
-    const count = Math.floor((to - from) * fps) + 1
+    if (fps > 10) throw new Error('--fps can be at most 10: frame names hold tenths of a second')
+    const times = frameSeconds(from, to, fps)
+    const count = times.length
     if (count > max) {
       throw new Error(`Range requires ${count} frames, exceeding cap of ${max}. Narrow range or reduce --fps.`)
     }
     if (!(await fs.exists(parsed.video))) throw new Error(`Video source not found: ${parsed.video}`)
     await fs.mkdir(parsed.out)
     const extracted = []
-    for (let s = from; s <= to; s += 1 / fps) {
+    for (const s of times) {
       extracted.push(await extractSingleFrame(parsed.video, parsed.out, s))
     }
     return [
@@ -282,6 +295,18 @@ export async function run(parsed) {
         `  Format: ${parsed.format || STANDARD_STREAM_FORMAT}`,
       ]
       return [section.create(`media:${cmd}`, { type: 'markdown', content: lines.join('\n') })]
+    }
+
+    // What is already in the folder is reused, so one holding another source would mix the two.
+    const priorMeta = await fs.read(joinPath(parsed.out, 'meta.json'), { throw: false })
+    if (priorMeta) {
+      let prior = null
+      try {
+        prior = JSON.parse(priorMeta).source
+      } catch (_) {}
+      if (prior && prior !== parsed.source) {
+        throw new Error(`${parsed.out} already holds ${prior}; pass another --out for ${parsed.source}`)
+      }
     }
 
     await fs.mkdir(parsed.out)
@@ -396,9 +421,9 @@ export async function run(parsed) {
       }
     } else {
       if (!(await fs.exists(parsed.source))) throw new Error(`Local video not found: ${parsed.source}`)
-      if (parsed.source !== videoTarget) {
-        await fs.copy(parsed.source, videoTarget)
-      }
+      // The type stays, as it tells a video, which has frames, from sound alone.
+      mediaTarget = joinPath(parsed.out, `source${/\.\w+$/.exec(parsed.source)?.[0].toLowerCase() ?? '.mp4'}`)
+      if (parsed.source !== mediaTarget) await fs.copy(parsed.source, mediaTarget)
     }
 
     await fs.write(joinPath(parsed.out, 'meta.json'), JSON.stringify(meta, null, 2))

@@ -31,6 +31,35 @@ describe('source.js (unit with @utils shim)', () => {
     assert.equal(tiktokPostDate(ts.toString()), '2026-11-01')
   })
 
+  it('sees a change in a binary file, alone and in a folder', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-source-binary-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const sourcesFile = path.join(tmp, 'sources.json')
+      const image = path.join(tmp, 'art', 'a.png')
+      fs.mkdirSync(path.dirname(image))
+      // Neither byte is valid UTF-8, so read as text both files are the same.
+      fs.writeFileSync(image, Buffer.from([0x89, 0xff]))
+      fs.writeFileSync(
+        sourcesFile,
+        JSON.stringify({
+          sources: [
+            { id: 'image', type: 'file', location: 'art/a.png' },
+            { id: 'folder', type: 'file', location: 'art' },
+          ],
+        }),
+        'utf8'
+      )
+      await recordSources(sourcesFile)
+      assert.deepEqual((await checkSources(sourcesFile)).map(r => r.status), ['same', 'same'])
+      fs.writeFileSync(image, Buffer.from([0x89, 0xfe]))
+      assert.deepEqual((await checkSources(sourcesFile)).map(r => r.status), ['moved', 'moved'])
+    } finally {
+      await env.cleanup()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('records and checks local file and site sources', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-source-unit-'))
     const env = setupCrunesTest({ cwd: tmp })
@@ -86,7 +115,7 @@ describe('source.rune.js (E2E isolate)', () => {
             source: {
               run: {
                 command: '.crunes/runes/source/index.rune.js',
-                permissions: { allow: ['fs.read:**', 'fs.write:**', 'fs.glob:**::*'] },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.source.run.permissions,
               },
             },
           },
@@ -110,6 +139,61 @@ describe('source.rune.js (E2E isolate)', () => {
       fs.writeFileSync(path.join(tmp, 'data.txt'), 'beta\n', 'utf8')
       const movedOut = runCrunes(tmp, ['-p', 'run', 'source', 'check', 'sources.json'])
       assert.match(movedOut, /data\s+file\s+moved/)
+
+      // The git commands and the folder walk, on the project folder itself and on one inside it.
+      const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
+      const remote = path.join(tmp, 'remote')
+      fs.mkdirSync(path.join(tmp, 'art'))
+      fs.writeFileSync(path.join(tmp, 'art', 'a.txt'), 'a')
+      git(tmp, 'init', '-q')
+      git(tmp, 'commit', '-q', '--allow-empty', '-m', 'one')
+      git(tmp, 'clone', '-q', '--bare', '.', remote)
+      git(tmp, 'clone', '-q', remote, 'clone')
+      fs.writeFileSync(
+        path.join(tmp, 'repos.json'),
+        JSON.stringify({
+          sources: [
+            { id: 'here', type: 'git-repo', location: '.' },
+            { id: 'clone', type: 'git-repo', location: 'clone' },
+            { id: 'art', type: 'file', location: 'art' },
+          ],
+        }),
+        'utf8'
+      )
+      const repos = runCrunes(tmp, ['-p', 'run', 'source', 'record', 'repos.json'])
+      assert.match(repos, /here\s+git-repo\s+recorded\s+\w+ \(local\)/)
+      assert.match(repos, /clone\s+git-repo\s+recorded\s+\w+ \(upstream\)/)
+      assert.match(repos, /art\s+file\s+recorded/)
+
+      // Installed with -g it serves any folder, so a place outside the current one has to work too.
+      const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
+      try {
+        fs.writeFileSync(path.join(far, 'far.txt'), 'far')
+        const places = JSON.stringify({ sources: [{ id: 'far', type: 'file', location: far }] })
+        fs.writeFileSync(path.join(tmp, 'far.json'), places)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'source', 'record', 'far.json']), /far\s+file\s+recorded/)
+        // Reading only: a sources file out there can be checked, not written. A home folder of its own keeps it out there.
+        const env = { ...process.env, HOME: tmp, USERPROFILE: tmp }
+        const listed = path.join(far, 'sources.json')
+        fs.writeFileSync(listed, places)
+        assert.match(runCrunes(tmp, ['-p', 'run', 'source', 'check', listed], env), /far\s+file\s+new/)
+        assert.throws(() => runCrunes(tmp, ['-p', 'run', 'source', 'record', listed], env), /fs\.write:.* is not permitted/)
+        assert.equal(fs.readFileSync(listed, 'utf8'), places)
+      } finally {
+        fs.rmSync(far, { recursive: true, force: true })
+      }
+
+      // The sources file elsewhere, with places written relative to it or from the home folder.
+      const env = { ...process.env, HOME: tmp, USERPROFILE: tmp }
+      fs.mkdirSync(path.join(tmp, 'cfg'))
+      const list = { sources: [{ id: 'up', type: 'file', location: '../data.txt' }, { id: 'home', type: 'git-repo', location: '~/clone' }] }
+      fs.writeFileSync(path.join(tmp, 'cfg', 'sources.json'), JSON.stringify(list))
+      const elsewhere = runCrunes(tmp, ['-p', 'run', 'source', 'record', 'cfg/sources.json'], env)
+      assert.match(elsewhere, /up\s+file\s+recorded/)
+      assert.match(elsewhere, /home\s+git-repo\s+recorded/)
+
+      fs.writeFileSync(path.join(tmp, 'list.txt'), JSON.stringify(list))
+      assert.throws(() => runCrunes(tmp, ['-p', 'run', 'source', 'record', 'list.txt'], env), /record writes only \.json files/)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
@@ -144,9 +228,7 @@ describe('source.rune.js (E2E isolate)', () => {
             source: {
               run: {
                 command: '.crunes/runes/source/index.rune.js',
-                permissions: {
-                  allow: ['fs.read:**', 'fs.write:**', 'fs.glob:**::*', 'shell.run:*', 'os.platform'],
-                },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.source.run.permissions,
               },
             },
           },

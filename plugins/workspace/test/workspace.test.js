@@ -42,7 +42,7 @@ describe('workspace.js (pure unit)', () => {
     ].join('\n')
     const items = parseWorktreeList(out)
     assert.equal(items.length, 1)
-    assert.deepEqual(items[0], { worktree: '/repo/toolkit/workspaces/feat-1', branch: 'feat-1', slug: 'feat-1' })
+    assert.deepEqual(items[0], { worktree: '/repo/toolkit/workspaces/feat-1', branch: 'feat-1', slug: 'feat-1', head: 'def', missing: false })
   })
 
   it('resolves setupRune with default fallback and builds workspace note', () => {
@@ -117,6 +117,7 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       // Success path + prep + dirty block + remove
       const created = runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'task-1'], env)
       assert.match(created, /toolkit\/workspaces\/task-1/)
+      assert.match(created, /`workspace-setup`: setup task-1/)
       const wtDir = path.join(repo, 'toolkit', 'workspaces', 'task-1')
       assert.equal(fs.readFileSync(path.join(wtDir, '.env'), 'utf8'), 'PORT=3000\n')
 
@@ -129,11 +130,70 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'task-1'], env))
       fs.unlinkSync(path.join(wtDir, 'dirty.txt'))
 
+      // A commit on no branch goes with the worktree, so it blocks the removal too.
+      execFileSync('git', ['checkout', '-q', '--detach'], { cwd: wtDir })
+      execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'loose'], { cwd: wtDir })
+      assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'task-1'], env), /1 commit\(s\) on no branch/)
+      assert.ok(fs.existsSync(wtDir))
+      execFileSync('git', ['checkout', '-q', 'task-1'], { cwd: wtDir })
+
+      // Deleted by hand: listed as such, not creatable over, and removable, which frees the branch.
+      runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'gone'], env)
+      fs.rmSync(path.join(repo, 'toolkit', 'workspaces', 'gone'), { recursive: true })
+      assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'list'], env), /`gone` \| `gone` \| missing/)
+      assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'gone'], env), /workspace remove gone/)
+      assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'prep', 'gone'], env), /workspace remove gone/)
+      assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'gone'], env), /Removed workspace/)
+      assert.match(runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'gone'], env), /toolkit\/workspaces\/gone/)
+      runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'gone'], env)
+
+      // Git's own reason reaches the caller.
+      assert.throws(() => runCrunes(repo, ['-p', 'run', 'workspace', 'new', 'x', '--from', 'nope'], env), /invalid reference: nope/)
+
       const removed = runCrunes(repo, ['-p', 'run', 'workspace', 'remove', 'task-1'], env)
       assert.match(removed, /Removed workspace/)
       assert.equal(fs.existsSync(wtDir), false)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('works from the root of a repository only, and keeps its folder out of git status', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-ws-global-'))
+    const repo = path.join(tmp, 'repo')
+    const sub = path.join(repo, 'sub')
+    fs.mkdirSync(sub, { recursive: true })
+    const env = { ...process.env, CRUNES_STORE: path.join(tmp, '.store') }
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
+    const ws = (cwd, ...args) => runCrunes(cwd, ['-p', 'run', 'workspace', ...args], env)
+    try {
+      git('init', '-q', '-b', 'main')
+      git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init')
+      runCrunes(repo, ['-p', '-y', 'marketplace', 'add', marketplaceRoot], env)
+      runCrunes(repo, ['-p', '-y', 'plugin', 'install', '-g', 'crunes-plugins@workspace'], env)
+
+      assert.throws(() => ws(sub, 'new', 'task'), /repository root/)
+      assert.equal(fs.existsSync(path.join(sub, 'toolkit')), false)
+
+      assert.match(ws(repo, 'new', 'task'), /toolkit\/workspaces\/task/)
+      assert.doesNotMatch(git('status', '--porcelain'), /toolkit/)
+      ws(repo, 'new', 'task-2')
+
+      // A branch that exists only on the remote is continued, not started again from main.
+      git('clone', '-q', '--bare', '.', path.join(tmp, 'remote'))
+      git('remote', 'add', 'origin', path.join(tmp, 'remote'))
+      const tip = git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'remote work').trim()
+      git('push', '-q', 'origin', `${tip}:refs/heads/feat/theirs`)
+      git('fetch', '-q', 'origin')
+      assert.match(ws(repo, 'new', 'theirs', 'feat/theirs'), /origin\/feat\/theirs/)
+      assert.equal(git('rev-parse', 'feat/theirs').trim(), tip)
+
+      const inside = path.join(repo, 'toolkit', 'workspaces', 'task')
+      assert.throws(() => ws(inside, 'new', 'nested'), /inside the workspace/)
+      assert.throws(() => ws(sub, 'remove', 'task'), /toolkit\/workspaces\/task[\s\S]*run it from/)
+      assert.match(ws(sub, 'list'), /`task-2`/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
     }
   })
 })

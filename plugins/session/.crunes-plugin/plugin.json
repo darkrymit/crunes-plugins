@@ -35,7 +35,8 @@
             "fs.read:~/.crunes/cache/**",
             "fs.write:~/.crunes/cache/**",
             "fs.read:**",
-            "shell.run:node *"
+            "shell.run:node */scripts/scan.mjs *",
+            "shell.run:node */scripts/gemini-fetch.mjs *"
           ],
           "deny": []
         }

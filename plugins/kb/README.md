@@ -84,7 +84,7 @@ crunes -p run kb broken -r core/specs/lead
 - **`--all`**: Check all documents across all bundles.
 - **`-r, --recursive`**: Recursively crawls outbound document links until all reachable documents are verified (cycle-safe).
 - **`-d, --depth <n>`**: Maximum link hop depth from seed references (default: 1 when refs are given, 0 when verifying with `--all`).
-- **`-l, --limit <n>`**: Maximum number of documents visited during crawl (default: 500).
+- **`-l, --limit <n>`**: Maximum number of documents visited during crawl (default: 500). When it stops the check early, the output says so.
 - **`--brief`**: Output only summary and broken links.
 
 ### `kb dead [refs...] [--all]`
@@ -127,7 +127,7 @@ The plugin ships one root, `docs/kb`, with grants for exactly that path. Any oth
 
 Two rules govern that block, and both bite silently if missed:
 
-**Declaring `allow` replaces the plugin's grants entirely — it does not add to them.** The example above restates `docs/kb` even though the plugin already granted it, because the moment a project declares `allow`, the manifest's list is gone. Every root needs its own `fs.glob:<root>/**/*.md` and `fs.read:<root>/**` pair.
+**Declaring `allow` replaces the plugin's grants entirely — it does not add to them.** The example above restates `docs/kb` even though the plugin already granted it, because the moment a project declares `allow`, the manifest's list is gone. Every root needs its own `fs.glob:<root>/**/*.md` and `fs.read:<root>/**` pair; for the root `.` that is `fs.glob:**/*.md` and `fs.read:**`.
 
 **Grants must be literal patterns.** A grant is matched against the pattern string the rune passes to `fs.glob`, not against the paths it resolves to. This is also why roots are configured rather than discovered: a pattern built at runtime from a directory the rune just found could never have been granted in advance.
 

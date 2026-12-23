@@ -12,5 +12,6 @@ crunes -p run source check sources.json --json
 
 ## Permissions
 
-- **`fs.read` / `fs.write` / `fs.glob`:** `**` (read/update sources JSON and hash local files)
-- **`shell.run`:** `git *`, `yt-dlp *`, `uvx *`, `uv *`, `where.exe *`, `which *`
+- **`fs.read` / `fs.glob`:** everywhere (hash the files and folders you register, wherever they are)
+- **`fs.write`:** `.json` files in the current folder and your home folder, so `record` needs a sources file with that ending
+- **`shell.run`:** `git ls-remote`, `remote` and `rev-parse HEAD`; `yt-dlp`, directly or through `uvx` / `uv run`; `which` / `where.exe` for those programs

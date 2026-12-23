@@ -94,7 +94,7 @@ export function args(b) {
 async function runHostScan(cmd, opts) {
   try {
     if (!(await fs.exists('@plugin/scripts/scan.mjs'))) return null
-    const scriptPath = await fs.resolve('@plugin/scripts/scan.mjs')
+    const scriptPath = (await fs.resolve('@plugin/scripts/scan.mjs')).replace(/\\/g, '/')
     const res = await shell.exec(`node "${scriptPath}" ${cmd}`, {
       env: { SESSION_SCAN_OPTS: JSON.stringify(opts) },
       throw: false,
@@ -120,7 +120,7 @@ async function findClaudeDirs(home = '~') {
 }
 
 async function fetchGemini(chatId) {
-  const scriptPath = await fs.resolve('@plugin/scripts/gemini-fetch.mjs')
+  const scriptPath = (await fs.resolve('@plugin/scripts/gemini-fetch.mjs')).replace(/\\/g, '/')
   const res = await shell.exec(`node "${scriptPath}" ${chatId.toLowerCase()}`, { throw: false, timeout: 180000 })
   if (res.exitCode !== 0) throw new Error((res.stderr || res.stdout || `gemini-fetch exited ${res.exitCode}`).trim())
   return JSON.parse(res.stdout).path

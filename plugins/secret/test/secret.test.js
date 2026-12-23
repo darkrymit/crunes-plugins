@@ -99,6 +99,91 @@ describe('mask (pure unit)', () => {
     assert.equal(maskConfig('NAME=risk_assessment_module', '.env'), 'NAME=risk_assessment_module')
   })
 
+  // xLEAKx stands for the secret; each of these is a real config format, printed in full or in part before.
+  const leaks = {
+    'a URL password without a user name': ['.env', 'CACHE=redis://:xLEAKx@h:6379'],
+    'a token in place of the user name': ['.env', 'REPO=https://xLEAKx@github.com/a/b'],
+    'a URL password holding an @': ['.env', 'DB=postgres://bob:ab@xLEAKx@h/db'],
+    'a URL password holding a slash': ['.env', 'DB=postgres://bob:ab/xLEAKx@h/db'],
+    'a password parameter in a URL': ['.env', 'DB=jdbc:postgresql://h/db?user=a&password=xLEAKx&ssl=true'],
+    'a connection string': ['.env', 'CONN=Server=h;User=a;Password=xLEAKx;Pooling=true'],
+    'an account key ending in =': ['.env', 'CONN=AccountName=a;AccountKey=xLEAKx==;Suffix=b'],
+    'a passphrase': ['.env', 'KEY_PASSPHRASE=xLEAKxabcd'],
+    'a short pass name': ['.env', 'DB_PASS=xLEAKxabcd'],
+    'a camel-case key': ['a.properties', 'app.encryptionKey=xLEAKxabcd'],
+    'a quoted value over several lines': ['.env', 'API_SECRET="first\nxLEAKx\nxLEAKx=2"\nPORT=1'],
+    'a continued line': ['a.properties', 'db.password=first\\\n  xLEAKx\\\n  xLEAKx=2\nport=1'],
+    'JSON inside a value': ['.env', 'CONFIG={"user":"a","password":"xLEAKx"}'],
+    'a space-separated directive': ['redis.conf', 'requirepass xLEAKx'],
+    'a space-separated directive whose value holds a colon': ['redis.conf', 'requirepass ab:xLEAKx'],
+    'a YAML block': ['a.yml', 'password: |\n  xLEAKx\n  xLEAKx: 2\nport: 1'],
+    'a YAML list': ['a.yml', 'tokens:\n  - xLEAKx\n- xLEAKx\nport: 1'],
+    'a YAML map': ['a.yml', 'credentials:\n  value: xLEAKx\nport: 1'],
+    'a YAML name and value pair': ['a.yml', 'env:\n  - name: API_KEY\n    value: xLEAKx\n  - name: MODE\n    value: fast'],
+    'a flag and its value in a YAML list on one line': ['compose.yml', 'command: ["node", "s.js", "--token", "xLEAKx"]\nport: 1'],
+    'a flag and its value on two YAML list lines': ['compose.yml', 'command:\n  - --token\n  - xLEAKx\nport: 1'],
+    'a flag and its value in a JSON list': ['a.json', '{"args":["--port","80","--token","xLEAKx"]}'],
+    'a braced block': ['a.tfvars', 'secrets = {\n  github = "xLEAKx"\n  more = { a = "xLEAKx" }\n}\nport = 1'],
+    'a Kubernetes Secret': ['s.yml', 'apiVersion: v1\nkind: Secret\ndata:\n  a: xLEAKx\nstringData:\n  plain: xLEAKx\nport: 1'],
+    'a netrc line': ['.netrc', 'machine h login ada password xLEAKx'],
+    'a commented redis password': ['redis.conf', '# requirepass xLEAKx\nport=1'],
+    'a redis user': ['redis.conf', 'user alice on >xLEAKx ~* +@all'],
+    'a Dockerfile ENV': ['Dockerfile', 'FROM node:24\nENV DB_PASSWORD xLEAKx'],
+    'an nginx header': ['nginx.conf', 'proxy_set_header Authorization "Bearer xLEAKx1abc";'],
+    'a bearer or basic credential under any name': ['.env', 'HEADER_A=Bearer xLEAKx12\nHEADER_B=Basic eLEAK6eA=='],
+    'the credentials of a curl call': ['run.sh', 'curl -s -u joe:xLEAKx https://h/a'],
+    'a number in JSON': ['a.json', '{"password": 8675309}'],
+    'a JSON name and value pair': ['a.json', '{"env":[{"name":"API_KEY","value":"xLEAKx"},{"name":"MODE","value":"fast"}]}'],
+    'JSON nested under a sensitive name': ['a.json', '{"credentials":{"value":"xLEAKx","pins":[8675309]}}'],
+  }
+  for (const [name, [file, text]] of Object.entries(leaks)) {
+    it(`masks ${name}`, () => {
+      const out = maskConfig(text, file)
+      assert.doesNotMatch(out, /LEAK|8675309/)
+      if (/port[=:] ?1/i.test(text)) assert.match(out, /^port= ?1$/im)
+      if (text.includes('fast')) assert.match(out, /fast/)
+    })
+  }
+
+  it('keeps what is not secret readable', () => {
+    const plain = [
+      'SITE=https://example.com:8080/a?page=2',
+      'REPO=ssh://git@github.com/a/b.git',
+      'HOSTS=postgres://a.example,b.example',
+      'WIN_PATH=C:\\dir\\',
+      "MOTD='it is fine",
+      'NOTE=Basic setup, bearer of news',
+      'CMD=["node", "--port", "80"]',
+      'labels={',
+      'team="core"',
+      '}',
+      'NEXT=visible',
+    ].join('\n')
+    assert.equal(maskConfig(plain, '.env'), plain)
+    assert.equal(maskConfig("PASSWORD='unclosed-value\nNEXT=visible", '.env').split('\n')[1], 'NEXT=visible')
+    assert.equal(
+      maskConfig('DB=postgres://a:xx@h1,postgres://b:yy@h2', '.env'),
+      'DB=postgres://a:••••@h1,postgres://b:••••@h2'
+    )
+    assert.match(maskConfig('{"secure":true,"password":null,"port":80}', 'a.json'), /"secure": true,\s+"password": null,\s+"port": 80/)
+  })
+
+  it('reads author as a word of its own, not as auth', () => {
+    const json = JSON.stringify({ author: { name: 'Ada Example', url: 'https://ada.example' } }, null, 2)
+    assert.equal(maskConfig(json, 'package.json'), json)
+    assert.doesNotMatch(maskConfig('{"Authorization":"Bearer-xLEAKx"}', 'a.json'), /LEAK/)
+  })
+
+  it('stays fast on a very long value', () => {
+    const started = Date.now()
+    maskConfig(`A=${'a'.repeat(200_000)}\nB=http://${'a:'.repeat(20_000)}`, '.env')
+    assert.ok(Date.now() - started < 1000)
+  })
+
+  it('does not quote the file when its JSON is broken', () => {
+    assert.throws(() => maskConfig('{"password": xLEAKx}', 'a.json'), err => !/LEAK/.test(err.message) && /not valid JSON/.test(err.message))
+  })
+
   it('masks private key blocks whole', () => {
     const block = ['-----BEGIN PRIVATE KEY-----', 'ZmFrZWtleWJvZHk=', 'c2Vjb25kbGluZQ==', '-----END PRIVATE KEY-----']
     const out = maskConfig(['A=1', ...block, 'B=2', `CERT="${block.join('\n')}"`, 'C=3'].join('\n'), '.env')
@@ -125,7 +210,7 @@ describe('secret.rune.js (E2E isolate)', () => {
             secret: {
               run: {
                 command: '.crunes/runes/secret/index.rune.js',
-                permissions: { allow: ['fs.read:.', 'fs.read:**'] },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.secret.run.permissions,
               },
             },
           },
@@ -145,6 +230,15 @@ describe('secret.rune.js (E2E isolate)', () => {
 
       const envOut = runCrunes(tmp, ['-p', 'run', 'secret', 'read', '.env'])
       assert.match(envOut, /HOST=localhost/)
+      // Installed with -g it serves any folder, so a place outside the current one has to work too.
+      const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
+      try {
+        fs.writeFileSync(path.join(far, '.env'), 'HOST=distant\n')
+        assert.match(runCrunes(tmp, ['-p', 'run', 'secret', 'read', path.join(far, '.env')]), /HOST=distant/)
+      } finally {
+        fs.rmSync(far, { recursive: true, force: true })
+      }
+      assert.match(runCrunes(tmp, ['-p', 'run', 'secret', 'read', '.crunes/../.env']), /HOST=localhost/)
       assert.match(envOut, /DB_PASSWORD=my••••••rd/)
       assert.match(envOut, /REDIS_URL=redis:\/\/default:••••@cache:6379/)
       assert.doesNotMatch(envOut, /mysecretpassword/)

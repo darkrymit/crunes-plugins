@@ -19,9 +19,13 @@ Each armed timer is one file, `~/.signal/armed/<token>.json`, with one backgroun
 
 Because timers do not share a file, commands that run at the same moment cannot undo each other, and a damaged file costs one timer. Timers do not survive a restart: their files are cleared away by the next command.
 
+`set` refuses a command that is not found, since a failed start would go unseen later.
+
 The fired command runs directly as a detached process with a hidden window, with the stored arguments as plain argv. Shell features such as pipes and `&&` are not interpreted; wrap them yourself, e.g. `-- bash -c '...'`.
 
 ## Permissions
 
 - **`fs.glob` / `fs.read` / `fs.write`:** `~/.signal/armed` (one file per armed timer)
-- **`shell.job.start` / `shell.run`:** `*` (the manifest grants both; only `shell.job.start` is used today, to start the sleeper)
+- **`shell.job.start` / `shell.run`:** only the plugin's own `src/sleeper.mjs`, and `command -v` to look a command up
+
+The sleeper is a plain Node process outside the sandbox: it starts the command you gave to `set`. The permissions limit the plugin, not the commands you arm.

@@ -8,7 +8,7 @@ resource: plugins/secret/
 
 # secret
 
-Reads configuration and `.env` files while masking sensitive keys and embedded `scheme://user:password@host` URL credentials so configuration shape can be inspected without leaking secrets into transcripts.
+Reads configuration and `.env` files while masking sensitive keys and embedded `scheme://user:password@host` URL credentials so configuration shape can be inspected without leaking secrets into transcripts. It recognises names and shapes, so it errs towards hiding: whatever belongs to a sensitive name is masked, including continued lines and nested JSON or YAML, and an unknown token under an innocent name still gets through.
 
 ## Usage
 
@@ -20,4 +20,4 @@ Installed globally with `-g` (`crunes plugin install crunes-plugins@secret -g`),
 
 ## Permissions
 
-Declares `fs.read:.` and `fs.read:**`.
+Declares `fs.read` everywhere, since a global tool is run from one folder on files in another; nothing else.

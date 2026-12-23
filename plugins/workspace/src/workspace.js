@@ -21,7 +21,8 @@ export function parseWorktreeList(porcelain, workspacesDir = WORKSPACES_DIR) {
     if (!norm.includes(marker)) continue
     const branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? '(detached)'
     const slug = norm.split('/').pop()
-    rows.push({ worktree: wt, branch, slug })
+    const head = block.match(/^HEAD (\S+)$/m)?.[1]
+    rows.push({ worktree: wt, branch, slug, head, missing: /^prunable/m.test(block) })
   }
   return rows
 }

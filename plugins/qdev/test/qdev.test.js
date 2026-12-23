@@ -38,6 +38,22 @@ describe('redact (pure unit)', () => {
     assert.equal(redactReason('k', '', { allowRes: [], redactRes: [] }), null)
   })
 
+  it('redacts credentials in a URL without a user name, in its parameters and in connection strings', () => {
+    const redactor = buildRedactor(makeVars())
+    for (const value of [
+      'redis://:hunter2@cache:6379',
+      'https://hunter2token@git.example/a',
+      'jdbc:postgresql://db/app?user=a&password=hunter2',
+      'Server=db;User=a;Pwd=hunter2;',
+    ]) {
+      assert.equal(redactor.reason('app.cache.url', value), 'value-shape', value)
+    }
+    assert.equal(redactor.reason('app.keystore.passphrase', 'hunter2'), 'strong-key')
+    for (const value of ['http://localhost:8080/q/dev?page=2', 'mailto:a@b.example', 'postgresql://db.example/app']) {
+      assert.equal(redactor.reason('app.url', value), null, value)
+    }
+  })
+
   it('defaults reveal and bulk values locks to locked', () => {
     const v = makeVars()
     assert.equal(revealLocked(v, 'list'), true)

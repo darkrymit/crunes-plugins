@@ -32,6 +32,70 @@ export function cleanEmptyLines(text) {
 }
 
 /**
+ * Index of the last character of the string's closing quote, or of the `${` that interrupts a template.
+ * -1 when neither is on this line.
+ */
+function stringEnd(line, from, quote) {
+  for (let j = from; j < line.length; j++) {
+    if (line[j] === '\\') j++
+    else if (line.startsWith(quote, j)) return j + quote.length - 1
+    else if (quote === '`' && line.startsWith('${', j)) return j + 1
+  }
+  return -1
+}
+
+/**
+ * Index of the closing slash of a regex literal opening at `start`, or -1 when that slash is not one.
+ * Told from division by what stands before it. `<` and `}` are left out, and `/>` refused, because of JSX tags.
+ */
+function regexEnd(line, start) {
+  const before = line.slice(0, start).trimEnd()
+  if (line[start + 1] === '>') return -1
+  if (before && !/(?:[(,=:[!&|?{;+\-*%~^]|=>|\b(?:return|typeof|case|in|of|void|delete|throw|await|yield|else|do))$/.test(before)) return -1
+  let inClass = false
+  for (let j = start + 1; j < line.length; j++) {
+    const c = line[j]
+    if (c === '\\') j++
+    else if (c === '[') inClass = true
+    else if (c === ']') inClass = false
+    else if (c === '/' && !inClass) return j
+  }
+  return -1
+}
+
+/**
+ * Position of the `)` closing the parameter list around the `{` at line `i`, column `j`, or null when that brace
+ * is not inside one. A parameter list is told from call arguments by the body or arrow that follows it.
+ */
+function paramsEnd(lines, i, j) {
+  if (/(?:\)|=>)\s*$/.test(lines[i].slice(0, j))) return null // this brace is itself a body
+  let depth = 0
+  for (let l = i; l < lines.length; l++) {
+    const line = lines[l]
+    for (let k = l === i ? j : 0; k < line.length; k++) {
+      const c = line[k]
+      if (c === '"' || c === "'" || c === '`') {
+        k = stringEnd(line, k + 1, c)
+        if (k === -1 || line[k] !== c) return null
+      } else if (c === '/' && line[k + 1] === '/') {
+        break
+      } else if (c === '/' && line[k + 1] === '*') {
+        k = line.indexOf('*/', k + 2) + 1
+        if (k === 0) return null
+      } else if (c === '/') {
+        const end = regexEnd(line, k)
+        if (end !== -1) k = end
+      } else if (c === '{' || c === '(' || c === '[') {
+        depth++
+      } else if (c === '}' || c === ')' || c === ']') {
+        if (--depth < 0) return c === ')' && /^\s*(?::.*)?(?:\{|=>)/.test(line.slice(k + 1)) ? { line: l, col: k } : null
+      }
+    }
+  }
+  return null
+}
+
+/**
  * Collapse brace-enclosed method/function bodies into `{ /* ... *\/ }`.
  * Preserves annotations, decorators, signatures, interfaces, and class bodies.
  * Supports stripping comments and imports by default (opt-in via options).
@@ -45,14 +109,18 @@ export function outlineBrace(source, options = {}) {
 
   let braceDepth = 0
   let inBlockComment = false
-  let inString = false
-  let stringChar = ''
+  let openQuote = ''
+  const templates = [] // brace depth at each `${` still open, so its `}` resumes the template
   let skippingBody = false
   let skipUntilDepth = 0
+  let params = null // where the parameter list being read ends; braces before it are not bodies
 
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i]
     const trimmed = rawLine.trim()
+
+    // Only templates and text blocks span lines; any other quote still open was misread and must not eat the file.
+    if ((openQuote === '"' || openQuote === "'") && !lines[i - 1].endsWith('\\')) openQuote = ''
 
     if (skippingBody) {
       for (let j = 0; j < rawLine.length; j++) {
@@ -63,19 +131,29 @@ export function outlineBrace(source, options = {}) {
           if (prev === '*' && c === '/') inBlockComment = false
           continue
         }
-        if (inString) {
-          if (c === stringChar && prev !== '\\') inString = false
+        if (openQuote) {
+          const end = stringEnd(rawLine, j, openQuote)
+          if (end === -1) break
+          if (openQuote === '`' && rawLine[end] === '{') templates.push(braceDepth)
+          openQuote = ''
+          j = end
           continue
         }
 
         if (c === '"' || c === "'" || c === '`') {
-          inString = true
-          stringChar = c
+          openQuote = rawLine.startsWith('"""', j) ? '"""' : c
+          j += openQuote.length - 1
         } else if (c === '/' && rawLine[j + 1] === '*') {
           inBlockComment = true
           j++
         } else if (c === '/' && rawLine[j + 1] === '/') {
           break
+        } else if (c === '/') {
+          const end = regexEnd(rawLine, j)
+          if (end !== -1) j = end
+        } else if (c === '}' && templates.at(-1) === braceDepth) {
+          templates.pop()
+          openQuote = '`'
         } else if (c === '{') {
           braceDepth++
         } else if (c === '}') {
@@ -127,24 +205,35 @@ export function outlineBrace(source, options = {}) {
     for (let j = 0; j < rawLine.length; j++) {
       const c = rawLine[j]
       const prev = j > 0 ? rawLine[j - 1] : ''
+      if (params && i === params.line && j >= params.col) params = null
 
       if (inBlockComment) {
         if (prev === '*' && c === '/') inBlockComment = false
         continue
       }
-      if (inString) {
-        if (c === stringChar && prev !== '\\') inString = false
+      if (openQuote) {
+        const end = stringEnd(rawLine, j, openQuote)
+        if (end === -1) break
+        if (openQuote === '`' && rawLine[end] === '{') templates.push(braceDepth)
+        openQuote = ''
+        j = end
         continue
       }
 
       if (c === '"' || c === "'" || c === '`') {
-        inString = true
-        stringChar = c
+        openQuote = rawLine.startsWith('"""', j) ? '"""' : c
+        j += openQuote.length - 1
       } else if (c === '/' && rawLine[j + 1] === '*') {
         inBlockComment = true
         j++
       } else if (c === '/' && rawLine[j + 1] === '/') {
         break
+      } else if (c === '/') {
+        const end = regexEnd(rawLine, j)
+        if (end !== -1) j = end
+      } else if (c === '}' && templates.at(-1) === braceDepth) {
+        templates.pop()
+        openQuote = '`'
       } else if (c === '{') {
         braceDepth++
         const prefix = rawLine.slice(0, j).trim()
@@ -152,12 +241,15 @@ export function outlineBrace(source, options = {}) {
         const isControlFlow = /\b(if|else|switch|try|catch|finally|for|while|do)\b/.test(prefix)
 
         if (
+          templates.length === 0 &&
           !isTypeDecl &&
           !isControlFlow &&
           (braceDepth >= 2 ||
             /\b(function|fn|func|def|void|int|bool|string|public|private|protected|async|static)\b/.test(prefix) ||
             prefix.includes(')'))
         ) {
+          if (!params) params = paramsEnd(lines, i, j)
+          if (params) continue
           opensBody = true
           openBraceIdx = j
           skipUntilDepth = braceDepth - 1

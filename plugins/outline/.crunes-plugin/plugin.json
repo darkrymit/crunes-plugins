@@ -9,7 +9,14 @@
         "permissions": {
           "allow": [
             "fs.read:.",
-            "fs.read:**"
+            "fs.read:**",
+            "fs.read:/**",
+            "fs.read:C:/**",
+            "fs.read:D:/**",
+            "fs.glob:**::**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}",
+            "fs.glob:/**::**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}",
+            "fs.glob:C:/**::**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}",
+            "fs.glob:D:/**::**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}"
           ],
           "deny": []
         }

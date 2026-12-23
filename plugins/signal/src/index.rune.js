@@ -35,6 +35,13 @@ async function removeAll(signals) {
   for (const s of signals) await fs.remove(fileOf(s.token))
 }
 
+// A command that cannot start would fail unseen when the timer fires, so it is looked up while someone is watching.
+async function assertCommand(name) {
+  const known = async cmd => (await shell.exec(`command -v ${shellQuote([cmd])}`, { throw: false })).exitCode === 0
+  // `node`, which every timer needs, tells a missing command from a shell that has no `command -v`.
+  if (!(await known(name)) && (await known('node'))) throw new Error(`command not found: ${name}. Nothing was armed`)
+}
+
 function asArray(val) {
   if (val === undefined || val === null) return []
   return Array.isArray(val) ? val.map(String) : [String(val)]
@@ -73,6 +80,7 @@ export async function run(parsed) {
     if (!parsed.in) throw new Error('--in <duration> is required')
     const durationMs = parseDuration(parsed.in)
     const sig = newSignal({ name: parsed.name, durationMs, cmd: asArray(parsed.cmd), now, token: newToken() })
+    await assertCommand(sig.cmd[0])
     await fs.mkdir(ARMED_DIR)
     // Written under another name first, so a crash or a reader never meets half a file.
     const partial = `${ARMED_DIR}/${sig.token}.tmp`

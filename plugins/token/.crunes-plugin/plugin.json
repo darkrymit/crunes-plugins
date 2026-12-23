@@ -10,7 +10,13 @@
           "allow": [
             "fs.read:.",
             "fs.read:**",
-            "fs.glob:**::*"
+            "fs.read:/**",
+            "fs.read:C:/**",
+            "fs.read:D:/**",
+            "fs.glob:**::**/*",
+            "fs.glob:/**::**/*",
+            "fs.glob:C:/**::**/*",
+            "fs.glob:D:/**::**/*"
           ],
           "deny": []
         }

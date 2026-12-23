@@ -11,10 +11,18 @@
         "command": "src/index.rune.js",
         "permissions": {
           "allow": [
-            "shell.run:git *",
             "fs.read:**",
             "fs.write:toolkit/workspaces/**",
-            "rune.run:workspace-setup"
+            "rune.run:workspace-setup",
+            "shell.run:git worktree list *",
+            "shell.run:git worktree add *",
+            "shell.run:git worktree remove *",
+            "shell.run:git rev-parse *",
+            "shell.run:git rev-list --count *",
+            "shell.run:git show-ref *",
+            "shell.run:git symbolic-ref --short *",
+            "shell.run:git -C * status --porcelain",
+            "shell.run:git -C * rev-parse *"
           ],
           "deny": []
         }

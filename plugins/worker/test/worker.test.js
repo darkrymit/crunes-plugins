@@ -19,10 +19,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const pluginDir = path.resolve(__dirname, '..')
 const localCrunesCli = path.resolve(__dirname, '../../../../crunes-cli/dist/cli.js')
 
-function runCrunes(cwd, args, env) {
+function runCrunes(cwd, args, env, input) {
   const useLocal = fs.existsSync(localCrunesCli)
   const cli = useLocal ? localCrunesCli : fileURLToPath(import.meta.resolve('@darkrymit/crunes-cli'))
-  return execFileSync(process.execPath, [cli, ...args], { cwd, env, encoding: 'utf8' })
+  return execFileSync(process.execPath, [cli, ...args], { cwd, env, input, encoding: 'utf8' })
 }
 
 describe('worker.js (pure unit)', () => {
@@ -37,23 +37,13 @@ describe('worker.js (pure unit)', () => {
     assert.equal(workerFile('mal'), '~/.worker/workers/mal/worker.mjs')
   })
 
-  it('scaffolds a starter profile and encodes payloads safely', () => {
+  it('scaffolds a starter profile', () => {
     assert.match(starterProfileSource('lex'), /export default function/)
     assert.match(starterProfileSource('lex'), new RegExp(`'--model', '${DEFAULT_MODEL}'`))
     assert.equal(DEFAULT_MODEL, 'qwen4:35b-a3b')
     assert.match(starterProfileSource('lex', 'llama3.2:3b'), /'--model', 'llama3\.2:3b'/)
     assert.throws(() => starterProfileSource('lex', "x', evil"), /invalid model/)
-    const cmd = runnerCommand({
-      scriptPath: 'C:/p q/src/runner.mjs',
-      profileFile: '~/.worker/workers/lex/worker.mjs',
-      prompt: 'line1\n"quotes" $HOME %PATH% українська',
-      session: 'auth',
-    })
-    assert.match(cmd, /^node "C:\/p q\/src\/runner\.mjs" [0-9a-f]+$/)
-    const hex = cmd.split(' ').pop()
-    const decoded = JSON.parse(Buffer.from(hex, 'hex').toString('utf8'))
-    assert.equal(decoded.prompt, 'line1\n"quotes" $HOME %PATH% українська')
-    assert.equal(decoded.session, 'auth')
+    assert.equal(runnerCommand('C:/p q/src/runner.mjs'), 'node "C:/p q/src/runner.mjs"')
   })
 })
 
@@ -112,10 +102,19 @@ describe('worker.rune.js (E2E isolate)', () => {
         ].join('\n'),
         'utf8'
       )
-      const out = runW(['run', 'mock', '-s', 's1', 'hello \"worker\"\nline2'])
+      const out = runW(['run', 'mock', '-s', 's1', 'hello "worker"\nline2 $HOME %PATH% українська'])
       const jsonLine = out.split(/\r?\n/).find(l => l.startsWith('{'))
       assert.ok(jsonLine, `expected JSON line in: ${out}`)
-      assert.deepEqual(JSON.parse(jsonLine), { prompt: 'hello \"worker\"\nline2', session: 's1' })
+      assert.deepEqual(JSON.parse(jsonLine), { prompt: 'hello "worker"\nline2 $HOME %PATH% українська', session: 's1' })
+
+      // A prompt from a pipe, longer than one argument of a process may be; the worker takes it on its own stdin.
+      fs.writeFileSync(
+        path.join(homeDir, '.worker', 'workers', 'mock', 'worker.mjs'),
+        "export default ({ prompt }) => ({ cmd: process.execPath, args: ['-e', 'process.stdin.on(\"data\", d => (globalThis.n = (globalThis.n ?? 0) + d.length)).on(\"end\", () => console.log(\"got \" + globalThis.n))'], input: prompt })\n",
+        'utf8'
+      )
+      assert.match(runCrunes(workDir, ['-p', 'run', 'worker', 'run', 'mock', '-'], env, 'x'.repeat(200_000)), /got 200000/)
+      assert.throws(() => runCrunes(workDir, ['-p', 'run', 'worker', 'run', 'mock', '-'], env, ''), /no prompt/)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
     }

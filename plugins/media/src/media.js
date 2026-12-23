@@ -10,6 +10,12 @@ export function frameName(seconds) {
   return `t${s.toFixed(1).padStart(6, '0')}.jpg`
 }
 
+/** Frame times from `from` to `to`, both included; counted rather than summed so rounding drops none. */
+export function frameSeconds(from, to, fps) {
+  const count = Math.floor((to - from) * fps + 1e-6) + 1
+  return Array.from({ length: count }, (_, i) => Number((from + i / fps).toFixed(3)))
+}
+
 export function slideName(index, ext = 'jpg') {
   const n = Math.max(1, Number(index) || 1)
   const cleanExt = String(ext || 'jpg').replace(/^\./, '').toLowerCase() || 'jpg'
@@ -74,9 +80,24 @@ export function parseVtt(text) {
 
   const timeRegex = /((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})/
 
+  // YouTube auto captions time each word and scroll: a cue opens with the lines the cue before it showed.
+  const scrolls = /<(?:\d{2}:)?\d{2}:\d{2}\.\d{3}>/.test(text)
+  let shown = { lines: [], end: -1 }
+
   function flush() {
     if (currentStart !== null && currentEnd !== null) {
-      const raw = currentText.join(' ').replace(/<[^>]+>/g, '').trim()
+      const cue = currentText.map(l => l.replace(/<[^>]+>/g, '').trim()).filter(Boolean)
+      let repeated = 0
+      if (scrolls && currentStart - shown.end < 0.1) {
+        for (let n = Math.min(shown.lines.length, cue.length); n > 0 && !repeated; n--) {
+          if (shown.lines.slice(-n).join('\n') === cue.slice(0, n).join('\n')) repeated = n
+        }
+      }
+      if (cue.length > 0) shown = { lines: cue, end: currentEnd }
+      if (repeated > 0 && repeated === cue.length && segments.length > 0) {
+        segments[segments.length - 1].end = Number(currentEnd.toFixed(2))
+      }
+      const raw = cue.slice(repeated).join(' ')
       if (raw.length > 0) {
         const prev = segments[segments.length - 1]
         if (!prev || prev.text !== raw || Math.abs(prev.start - currentStart) > 0.5) {
@@ -94,10 +115,14 @@ export function parseVtt(text) {
   }
 
   for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed === 'WEBVTT' || /^(NOTE|STYLE|REGION)/.test(trimmed)) {
+    // An empty line ends a cue, so what follows (a cue number, a NOTE block) is not its text. Auto captions
+    // hold lines of a single space inside a cue; those do not end it.
+    if (line === '') {
+      flush()
       continue
     }
+    const trimmed = line.trim()
+    if (!trimmed) continue
 
     const match = trimmed.match(timeRegex)
     if (match) {
@@ -105,7 +130,6 @@ export function parseVtt(text) {
       currentStart = parseTimestamp(match[1])
       currentEnd = parseTimestamp(match[2])
     } else if (currentStart !== null) {
-      if (/^\d+$/.test(trimmed) && currentText.length === 0) continue
       currentText.push(trimmed)
     }
   }

@@ -27,13 +27,60 @@ export function args(b) {
 }
 
 export async function run(parsed) {
-  const stop = rune.guard(parsed)
+  const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help ? rune.helpSection(parsed.$command) : null)
   if (stop) return stop
   const cmd = parsed.$command || 'list'
   if (cmd === 'list') return runList()
   if (cmd === 'new') return runNew(parsed.slug, parsed.branch || parsed.slug, parsed.from)
   if (cmd === 'prep') return runPrep(parsed.slug)
   if (cmd === 'remove') return runRemove(parsed.slug, Boolean(parsed.force))
+}
+
+// Runs git and, unlike a plain shell error, passes on the reason git gave.
+async function git(args) {
+  const { stdout, stderr, exitCode } = await shell.exec(`git ${args}`, { throw: false, trim: true })
+  if (exitCode !== 0) throw new Error(`git ${args}\n${stderr.trim()}`)
+  return stdout
+}
+
+async function findWorkspace(slug) {
+  return parseWorktreeList(await git('worktree list --porcelain')).find(w => w.slug === slug)
+}
+
+function folderGone(slug) {
+  return new Error(`The folder of workspace ${slug} was deleted, but git still holds it. Clear it with: crunes -p run workspace remove ${slug}`)
+}
+
+/** What a hook printed: the text of its sections, else its plain output. */
+function hookText(res) {
+  const text = (res.sections ?? []).map(s => s?.data?.content).filter(c => typeof c === 'string').join('\n').trim()
+  return text || (res.stdout || '').trim()
+}
+
+/** The error for a slug with no folder here: it may exist under another folder of the repository. */
+function notFound(slug, entry) {
+  if (!entry) return new Error(`Workspace not found: ${WORKSPACES_DIR}/${slug}`)
+  if (entry.missing) return folderGone(slug)
+  const base = entry.worktree.replace(/\\/g, '/').split(`/${WORKSPACES_DIR}/`)[0]
+  return new Error(`Workspace ${slug} is at ${entry.worktree}; run it from ${base}`)
+}
+
+// Paths are relative to the current folder, so elsewhere a workspace would land out of reach of the root.
+// A subfolder with a config of its own is a project, and keeps its workspaces beside it.
+async function assertPlace() {
+  const top = await git('rev-parse --show-toplevel')
+  if (top.includes(`/${WORKSPACES_DIR}/`)) {
+    throw new Error(`This is inside the workspace ${top}; run it from ${top.split(`/${WORKSPACES_DIR}/`)[0]}`)
+  }
+  if ((await git('rev-parse --show-prefix')) && !(await fs.exists('.crunes/config.json'))) {
+    throw new Error(`Run it from the repository root: cd "${top}"`)
+  }
+}
+
+/** Keeps workspaces out of `git status` with an ignore file in their own folder, which also covers itself. */
+async function hideFromStatus() {
+  const file = `${WORKSPACES_DIR}/.gitignore`
+  if (!(await fs.exists(file))) await fs.write(file, '*\n')
 }
 
 async function resolveBaseRef(fromRef) {
@@ -66,8 +113,7 @@ async function hasLocalRune(runeKey) {
 }
 
 async function runList() {
-  const { stdout } = await shell.exec('git worktree list --porcelain', { trim: true })
-  const items = parseWorktreeList(stdout)
+  const items = parseWorktreeList(await git('worktree list --porcelain'))
   const rows = []
   for (const item of items) {
     const { stdout: st } = await shell.exec(`git -C "${item.worktree}" status --porcelain`, { throw: false, trim: true })
@@ -77,7 +123,7 @@ async function runList() {
       const noteLine = (await fs.read(notePath)).split(/\r?\n/).find(l => l.startsWith('- note:')) ?? ''
       note = noteLine.replace(/^- note:\s*/, '')
     }
-    rows.push([md.code(item.slug), md.code(item.branch), st ? 'dirty' : 'clean', note])
+    rows.push([md.code(item.slug), md.code(item.branch), item.missing ? 'missing' : st ? 'dirty' : 'clean', note])
   }
   const content = rows.length ? md.table(['Slug', 'Branch', 'State', 'Note'], rows) : '_No active workspaces._'
   return section.create('workspaces', { type: 'markdown', content }, { title: 'Workspaces' })
@@ -86,14 +132,20 @@ async function runList() {
 async function runNew(rawSlug, branch, fromRef) {
   const slug = validateSlug(rawSlug)
   const dir = `${WORKSPACES_DIR}/${slug}`
+  await assertPlace()
   if (await fs.exists(dir)) throw new Error(`Workspace already exists: ${dir}`)
+  if ((await findWorkspace(slug))?.missing) throw folderGone(slug)
 
   const { exitCode } = await shell.exec(`git show-ref --verify --quiet "refs/heads/${branch}"`, { throw: false })
-  const baseRef = exitCode === 0 ? branch : await resolveBaseRef(fromRef)
+  // A branch that only the remote has is continued from there; starting it from main would hide its commits.
+  const remote = `origin/${branch}`
+  const onRemote = exitCode !== 0 && !fromRef && (await shell.exec(`git show-ref --verify --quiet "refs/remotes/${remote}"`, { throw: false })).exitCode === 0
+  const baseRef = exitCode === 0 ? branch : onRemote ? remote : await resolveBaseRef(fromRef)
   const wtCmd = exitCode === 0
-    ? `git worktree add "${dir}" "${branch}"`
-    : `git worktree add -b "${branch}" "${dir}" "${baseRef}"`
-  await shell.exec(wtCmd)
+    ? `worktree add "${dir}" "${branch}"`
+    : `worktree add -b "${branch}" "${dir}" "${baseRef}"`
+  await git(wtCmd)
+  await hideFromStatus()
 
   const setupRune = await getSetupRune()
   try {
@@ -103,7 +155,7 @@ async function runNew(rawSlug, branch, fromRef) {
       if (!res.ok) {
         throw new Error(res.stderr || `${setupRune} exited with code ${res.exitCode}`)
       }
-      hookOut = (res.stdout || '').trim()
+      hookOut = hookText(res)
     }
 
     const note = hookOut ? `${setupRune} ok` : 'git worktree ready'
@@ -125,7 +177,7 @@ async function runNew(rawSlug, branch, fromRef) {
 async function runPrep(rawSlug) {
   const slug = validateSlug(rawSlug)
   const dir = `${WORKSPACES_DIR}/${slug}`
-  if (!await fs.exists(dir)) throw new Error(`Workspace not found: ${dir}`)
+  if (!await fs.exists(dir)) throw notFound(slug, await findWorkspace(slug))
 
   const { stdout: branch } = await shell.exec(`git -C "${dir}" rev-parse --abbrev-ref HEAD`, { throw: false, trim: true })
   const setupRune = await getSetupRune()
@@ -140,7 +192,7 @@ async function runPrep(rawSlug) {
   if (!res.ok) {
     throw new Error(res.stderr || `${setupRune} prep exited with code ${res.exitCode}`)
   }
-  const hookOut = (res.stdout || '').trim() || 'ok'
+  const hookOut = hookText(res) || 'ok'
   return section.create('workspace-prep', {
     type: 'markdown',
     content: `Ran ${md.code(setupRune)} prep on ${md.code(dir)}: ${hookOut}`,
@@ -150,20 +202,29 @@ async function runPrep(rawSlug) {
 async function runRemove(rawSlug, force) {
   const slug = validateSlug(rawSlug)
   const dir = `${WORKSPACES_DIR}/${slug}`
-  if (!await fs.exists(dir)) throw new Error(`Workspace not found: ${dir}`)
+  const entry = await findWorkspace(slug)
+  // With its folder deleted by hand there is nothing left to check but the commits, only git's record to clear.
+  const missing = !await fs.exists(dir)
+  if (missing && !entry?.missing) throw notFound(slug, entry)
 
-  const { stdout: st } = await shell.exec(`git -C "${dir}" status --porcelain`, { trim: true })
+  const st = missing ? '' : await git(`-C "${dir}" status --porcelain`)
   if (st && !force) throw new Error(`Workspace ${slug} has uncommitted changes; pass --force only with approval.`)
+
+  const head = missing ? entry.head : await git(`-C "${dir}" rev-parse HEAD`)
+  const loose = await git(`rev-list --count ${head} --not --branches --tags --remotes`)
+  if (Number(loose) > 0 && !force) {
+    throw new Error(`Workspace ${slug} has ${loose} commit(s) on no branch; pass --force only with approval.`)
+  }
 
   const setupRune = await getSetupRune()
   if (await hasLocalRune(setupRune)) {
     const res = await rune.exec(setupRune, ['teardown', '--slug', slug, '--dir', dir])
-    if (!res.ok && !force) {
+    if (!res.ok && !force && !missing) {
       throw new Error(res.stderr || `${setupRune} teardown exited with code ${res.exitCode}`)
     }
   }
 
-  await shell.exec(`git worktree remove ${force ? '--force ' : ''}"${dir}"`)
+  await git(`worktree remove ${force ? '--force ' : ''}"${missing ? entry.worktree : dir}"`)
   if (await fs.exists(`${WORKSPACES_DIR}/${slug}.md`)) await fs.remove(`${WORKSPACES_DIR}/${slug}.md`)
 
   return section.create('workspace-remove', { type: 'markdown', content: `Removed workspace ${md.code(slug)}.` }, { title: `Removed: ${slug}` })

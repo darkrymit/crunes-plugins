@@ -160,7 +160,13 @@ export async function run(parsed) {
   if (!skipTests) {
     for (const entry of entries) {
       const pluginDir = entry.source.replace(/^\.\//, '').replace(/\/+$/, '')
-      if (!(await fs.exists(`${pluginDir}/.crunes/config.json`))) continue
+      if (!(await fs.exists(`${pluginDir}/.crunes/config.json`))) {
+        // Skipped in silence, a plugin's tests would look as if they had passed.
+        if (await fs.exists(`${pluginDir}/test`)) {
+          errors.push(`${entry.name}: has a test folder but no .crunes/config.json with a check rune, so its tests never run`)
+        }
+        continue
+      }
 
       const res = await rune.exec('check', [], { cwd: pluginDir })
       dispatched.push(entry.name)

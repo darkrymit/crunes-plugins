@@ -135,13 +135,20 @@ export function validateSources(data, file) {
 const isRemoteUrl = loc => /^[a-z][a-z0-9+.-]*:\/\//i.test(loc) || /^[\w.-]+@[\w.-]+:/.test(loc)
 const shortSha = sha => String(sha).slice(0, 7)
 
+// A file that is not text reads with its bytes replaced, so two versions can look alike: those are hashed by
+// their bytes. Text keeps being hashed as text, which keeps the hashes already recorded valid.
+async function readForHash(file) {
+  const text = await fs.read(file)
+  return text.includes('\uFFFD') ? crypt.hashAsHex('sha256', await fs.readBytes(file)) : text
+}
+
 async function sha256Target(target) {
   const st = await fs.stat(target)
-  if (st.isFile) return crypt.hashAsHex('sha256', await fs.read(target))
+  if (st.isFile) return crypt.hashAsHex('sha256', await readForHash(target))
   const files = (await fs.glob('**/*', { cwd: target })).sort()
   const parts = []
   for (const rel of files) {
-    const content = await fs.read(`${target.replace(/[/\\]+$/, '')}/${rel}`)
+    const content = await readForHash(`${target.replace(/[/\\]+$/, '')}/${rel}`)
     parts.push(`${rel}\0${content}`)
   }
   return crypt.hashAsHex('sha256', parts.join(''))
@@ -152,6 +159,12 @@ async function lsRemoteHead(url, cwd) {
   const sha = (out.split(/\s+/)[0] || '').trim()
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`no HEAD at ${url}`)
   return sha
+}
+
+/** A place as a full path when written with `~` or `..`, which programs and permission checks do not follow. */
+async function place(p) {
+  if (!/^~([\\/]|$)/.test(p) && !p.split(/[\\/]/).includes('..')) return p
+  return (await fs.resolve(p)).replace(/\\/g, '/')
 }
 
 async function readNow(source, { base, now, recorded }) {
@@ -190,7 +203,7 @@ async function readNow(source, { base, now, recorded }) {
     if (isRemoteUrl(source.location)) {
       return { commit: await lsRemoteHead(source.location), against: 'upstream' }
     }
-    const repo = resolveRel(base, source.location)
+    const repo = await place(resolveRel(base, source.location))
     if (!(await fs.exists(repo))) throw new Error(`${source.location} not found`)
     const remotes = (await runCmd('git', ['-C', repo, 'remote'])).split(/\r?\n/).filter(Boolean)
     if (remotes.length) {
@@ -206,7 +219,7 @@ async function readNow(source, { base, now, recorded }) {
   }
 
   if (source.type === 'file') {
-    const target = resolveRel(base, source.location)
+    const target = await place(resolveRel(base, source.location))
     if (!(await fs.exists(target))) throw new Error(`${source.location} not found`)
     return { sha256: await sha256Target(target) }
   }
@@ -288,7 +301,8 @@ async function loadSourcesFile(file) {
   return data
 }
 
-export async function checkSources(file, { id, now = new Date() } = {}) {
+export async function checkSources(sourcesFile, { id, now = new Date() } = {}) {
+  const file = await place(sourcesFile)
   const data = await loadSourcesFile(file)
   const base = dirname(file)
   const rows = []
@@ -321,7 +335,9 @@ export async function checkSources(file, { id, now = new Date() } = {}) {
   return rows
 }
 
-export async function recordSources(file, { id, now = new Date() } = {}) {
+export async function recordSources(sourcesFile, { id, now = new Date() } = {}) {
+  if (!sourcesFile.endsWith('.json')) throw new SourceUsageError(`record writes only .json files; rename ${sourcesFile}`)
+  const file = await place(sourcesFile)
   const data = await loadSourcesFile(file)
   const base = dirname(file)
   const rows = []

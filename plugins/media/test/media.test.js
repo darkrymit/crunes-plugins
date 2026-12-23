@@ -11,6 +11,7 @@ import {
   extractGalleryMeta,
   flattenEntries,
   frameName,
+  frameSeconds,
   parseVtt,
   pickFrameTimes,
   resolveProfile,
@@ -24,12 +25,24 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const srcDir = path.resolve(__dirname, '../src')
 const localCrunesCli = path.resolve(__dirname, '../../../../crunes-cli/dist/cli.js')
 
-function runCrunes(cwd, args) {
+/** Puts a stand-in for an external program first on the PATH; the .cmd is only for where.exe to find. */
+function fakeProgram(dir, name, script) {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  if (process.platform === 'win32') fs.writeFileSync(path.join(dir, `${name}.cmd`), '@echo off\r\n')
+}
+
+function withPath(dir, extra = {}) {
+  const key = Object.keys(process.env).find(k => k.toLowerCase() === 'path') || 'PATH'
+  return { ...process.env, [key]: `${dir}${path.delimiter}${process.env[key] || ''}`, ...extra }
+}
+
+function runCrunes(cwd, args, env = process.env) {
   const useLocal = fs.existsSync(localCrunesCli)
   const cmd = process.execPath
   const cli = useLocal ? localCrunesCli : fileURLToPath(import.meta.resolve('@darkrymit/crunes-cli'))
   const fullArgs = [cli, ...args]
-  return execFileSync(cmd, fullArgs, { cwd, encoding: 'utf8' })
+  return execFileSync(cmd, fullArgs, { cwd, env, encoding: 'utf8' })
 }
 
 describe('media.js (pure unit)', () => {
@@ -56,6 +69,34 @@ describe('media.js (pure unit)', () => {
     assert.ok(times.length >= 2)
     const timeline = buildTimeline(parsed.segments, times)
     assert.match(timeline, /Hello world → frames\/t0002\.0\.jpg/)
+  })
+
+  it('reads YouTube auto captions once, though each cue repeats the line before it', () => {
+    const vtt = [
+      'WEBVTT', 'Kind: captions', 'Language: en', '',
+      '00:00:00.160 --> 00:00:02.389 align:start position:0%', ' ', 'hello<00:00:00.320><c> there</c>', '',
+      '00:00:02.389 --> 00:00:02.399 align:start position:0%', 'hello there', ' ', '',
+      '00:00:02.399 --> 00:00:04.710 align:start position:0%', 'hello there', 'my<00:00:02.560><c> name</c>', '',
+      '00:00:04.710 --> 00:00:04.720 align:start position:0%', 'my name', ' ', '',
+      '00:00:09.000 --> 00:00:10.000 align:start position:0%', 'my name',
+    ].join('\n')
+    // The last cue comes after a pause, so there the line was said again.
+    assert.deepEqual(parseVtt(vtt).segments, [
+      { start: 0.16, end: 2.4, text: 'hello there' },
+      { start: 2.4, end: 4.72, text: 'my name' },
+      { start: 9, end: 10, text: 'my name' },
+    ])
+  })
+
+  it('keeps cue numbers out of the text, and text that looks like a number or a note', () => {
+    const vtt = 'WEBVTT\n\nNOTE made by hand\n\n1\n00:01.000 --> 00:02.000\nfirst\n\n2\n00:03.000 --> 00:04.000\n42\n\n3\n00:05.000 --> 00:06.000\nNOTEBOOK open\n'
+    assert.deepEqual(parseVtt(vtt).segments.map(s => s.text), ['first', '42', 'NOTEBOOK open'])
+  })
+
+  it('lists every frame time of a range without losing the last to rounding', () => {
+    assert.deepEqual(frameSeconds(0, 0.3, 10).map(s => frameName(s)), ['t0000.0.jpg', 't0000.1.jpg', 't0000.2.jpg', 't0000.3.jpg'])
+    assert.equal(frameSeconds(0.1, 0.7, 10).length, 7)
+    assert.deepEqual(frameSeconds(5, 7.5, 1), [5, 6, 7])
   })
 
   it('resolves creator profiles and flattens playlist entries', () => {
@@ -139,7 +180,7 @@ describe('media.rune.js (E2E isolate)', () => {
             media: {
               run: {
                 command: '.crunes/runes/media/index.rune.js',
-                permissions: { allow: ['fs.read:**', 'fs.write:**', 'fs.glob:**::*'] },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.media.run.permissions,
               },
             },
           },
@@ -154,6 +195,21 @@ describe('media.rune.js (E2E isolate)', () => {
       const dryOut = runCrunes(tmp, ['-p', 'run', 'media', 'download', 'https://example.com/v.mp4', '-o', 'out', '--dry-run'])
       assert.match(dryOut, /dry-run/)
 
+      // Neither call may get as far as a download or ffmpeg.
+      const failure = args => {
+        try {
+          return runCrunes(tmp, ['-p', 'run', 'media', ...args])
+        } catch (err) {
+          return `${err.stdout}${err.stderr}`
+        }
+      }
+      fs.writeFileSync(path.join(tmp, 'clip.mp4'), 'x')
+      assert.match(failure(['frames', 'clip.mp4', '-o', 'f', '--from', '0', '--to', '1', '--fps', '20']), /at most 10/)
+      fs.mkdirSync(path.join(tmp, 'used'))
+      fs.writeFileSync(path.join(tmp, 'used', 'meta.json'), JSON.stringify({ source: 'other.mp4' }))
+      assert.match(failure(['download', 'clip.mp4', '-o', 'used']), /used already holds other\.mp4/)
+      assert.ok(!fs.existsSync(path.join(tmp, 'used', 'source.mp4')))
+
       fs.mkdirSync(path.join(tmp, 'bundle'), { recursive: true })
       fs.writeFileSync(path.join(tmp, 'bundle', 'timeline.md'), '[00:00.0] hello\n', 'utf8')
 
@@ -164,6 +220,62 @@ describe('media.rune.js (E2E isolate)', () => {
       assert.equal(fs.readFileSync(path.join(tmp, 'restored', 'timeline.md'), 'utf8'), '[00:00.0] hello\n')
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('runs every external program with only the grants plugin.json declares', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-media-programs-'))
+    try {
+      const pluginDir = path.resolve(srcDir, '..')
+      const storeDir = path.join(tmp, 'store')
+      const work = path.join(tmp, 'work')
+      const bin = path.join(tmp, 'bin')
+      fs.mkdirSync(storeDir)
+      fs.mkdirSync(path.join(work, '.crunes'), { recursive: true })
+      const { permissions } = JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.media.run
+      fs.writeFileSync(path.join(storeDir, 'plugins.json'), JSON.stringify({
+        format: '1',
+        plugins: { 'local@media': { version: '1.0.0', path: pluginDir, cacheDir: pluginDir, local: true, installedAt: new Date().toISOString(), consentedPermissions: { media: permissions } } },
+      }))
+      fs.writeFileSync(path.join(work, '.crunes', 'config.json'), JSON.stringify({ format: '1', plugins: { 'local@media': true } }))
+
+      fakeProgram(bin, 'yt-dlp', `echo '{"entries":[{"id":"abc","title":"Clip"}]}'`)
+      fakeProgram(bin, 'ffmpeg', 'exit 0')
+      fakeProgram(bin, 'gallery-dl', 'for a; do [ "$p" = -D ] && d="$a"; p="$a"; done; mkdir -p "$d"; echo x > "$d/001.jpg"')
+      fakeProgram(bin, 'uv', `case "$*" in
+  *transcribe.py*null) echo 'no such file: null' >&2; exit 1;;
+  *transcribe.py*) echo '{"segments":[{"start":0,"end":1,"text":"spoken words"}],"duration_s":1}';;
+  *ocr.py*) echo '{"slides":[{"file":"slide-01.jpg","text":"text on the slide"}]}';;
+esac`)
+      const media = (...args) => runCrunes(work, ['-p', 'run', 'media', ...args], withPath(bin, { CRUNES_STORE: storeDir, HOME: tmp, USERPROFILE: tmp }))
+
+      fs.writeFileSync(path.join(work, 'clip.mp4'), 'x')
+      assert.match(media('list', '@someone', '--platform', 'youtube'), /abc.*Clip/)
+      assert.match(media('frames', 'clip.mp4', '-o', 'f', '--from', '0', '--to', '1'), /Extracted 2 frames/)
+      assert.match(media('transcribe', 'clip.mp4'), /spoken words/)
+      assert.match(media('prep', 'clip.mp4', '-o', 'local'), /spoken words/)
+      assert.ok(fs.existsSync(path.join(work, 'local', 'source.mp4')))
+      // Sound alone keeps its type, so no frames are asked of it.
+      fs.writeFileSync(path.join(work, 'talk.mp3'), 'x')
+      assert.match(media('prep', 'talk.mp3', '-o', 'sound'), /\(0 frames/)
+      assert.ok(fs.existsSync(path.join(work, 'sound', 'source.mp3')))
+      // Installed with -g it reads a video anywhere, but writes only here and in the home folder.
+      const far = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-far-'))
+      try {
+        fs.writeFileSync(path.join(far, 'far.mp4'), 'x')
+        assert.match(media('frames', path.join(far, 'far.mp4'), '-o', 'far', '--from', '0', '--to', '1'), /Extracted 2 frames/)
+        assert.throws(() => media('frames', 'clip.mp4', '-o', path.join(far, 'out'), '--from', '0', '--to', '1'), /fs\.write:.* is not permitted/)
+        assert.deepEqual(fs.readdirSync(far), ['far.mp4'])
+      } finally {
+        fs.rmSync(far, { recursive: true, force: true })
+      }
+      // Places outside the project, written the short ways.
+      fs.writeFileSync(path.join(tmp, 'home.mp4'), 'x')
+      assert.match(media('frames', '~/home.mp4', '-o', '../frames-out', '--from', '0', '--to', '1'), /Extracted 2 frames/)
+      assert.ok(fs.existsSync(path.join(tmp, 'frames-out', 'frames')))
+      assert.match(media('prep', 'https://www.tiktok.com/@someone/photo/1', '-o', 'gallery'), /text on the slide/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
     }
   })
 })

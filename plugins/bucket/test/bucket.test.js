@@ -55,34 +55,7 @@ describe('bucket.rune.js (E2E isolate)', () => {
               local: true,
               installedAt: new Date().toISOString(),
               consentedPermissions: {
-                bucket: {
-                  allow: [
-                    'fs.read:**',
-                    'fs.read:/**',
-                    'fs.read:C:/**',
-                    'fs.read:D:/**',
-                    'fs.read:~/.bucket/buckets.json',
-                    'fs.write:**',
-                    'fs.write:/**',
-                    'fs.write:C:/**',
-                    'fs.write:D:/**',
-                    'fs.write:~/.bucket/buckets.json',
-                    'fs.mkdir:**',
-                    'fs.mkdir:/**',
-                    'fs.mkdir:C:/**',
-                    'fs.mkdir:D:/**',
-                    'fs.rm:**',
-                    'fs.rm:/**',
-                    'fs.rm:C:/**',
-                    'fs.rm:D:/**',
-                    'fs.glob:**::*',
-                    'fs.glob:/**::*',
-                    'fs.glob:C:/**::*',
-                    'fs.glob:D:/**::*',
-                    'shell.run:git *',
-                  ],
-                  deny: [],
-                },
+                bucket: JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.bucket.run.permissions,
               },
             },
           },
@@ -123,6 +96,71 @@ describe('bucket.rune.js (E2E isolate)', () => {
       runCrunes(workDir, ['-p', 'run', 'bucket', 'label', 'add', 'notes', 'archive'], env)
       const labelList = runCrunes(workDir, ['-p', 'run', 'bucket', 'label', 'list'], env)
       assert.match(labelList, /archive\s+1/)
+
+      // Same length, so only the time tells the README changed.
+      const readme = path.join(homeDir, '.bucket', 'notes', 'README.md')
+      fs.writeFileSync(readme, '# Notes Bucket\n\nPersonal gardening   notes.\n', 'utf8')
+      fs.utimesSync(readme, new Date(), new Date(Date.now() + 5000))
+      assert.match(runCrunes(workDir, ['-p', 'run', 'bucket', 'find', 'gardening'], env), /notes/)
+
+      // Every refusal is checked with --dry-run, so a guard that fails here deletes nothing.
+      const git = (dir, ...args) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-C', dir, ...args], { env, encoding: 'utf8', stdio: 'pipe' })
+      const repo = name => {
+        const dir = path.join(homeDir, 'repos', name)
+        const remote = path.join(homeDir, 'remotes', name)
+        fs.mkdirSync(dir, { recursive: true })
+        execFileSync('git', ['init', '-q', '--bare', remote], { env })
+        git(dir, 'init', '-q')
+        fs.writeFileSync(path.join(dir, 'a.txt'), 'a\n')
+        git(dir, 'add', 'a.txt')
+        git(dir, 'commit', '-qm', 'a')
+        git(dir, 'remote', 'add', 'origin', remote)
+        git(dir, 'push', '-q', 'origin', 'HEAD')
+        return dir
+      }
+      const plan = dir => {
+        const id = path.basename(dir)
+        runCrunes(workDir, ['-p', 'run', 'bucket', 'register', dir], env)
+        try {
+          return runCrunes(workDir, ['-p', 'run', 'bucket', 'delete', id, '--dry-run'], { ...env, NO_COLOR: '1' })
+        } catch (err) {
+          return `${err.stdout}${err.stderr}`
+        }
+      }
+
+      const fresh = runCrunes(workDir, ['-p', 'run', 'bucket', 'new', 'fresh', '--git'], env)
+      assert.match(fresh, /fresh/)
+      assert.match(runCrunes(workDir, ['-p', 'run', 'bucket', 'info', 'fresh'], env), /git: .*0 unpushed/)
+
+      const pushed = repo('pushed')
+      fs.writeFileSync(path.join(pushed, '.gitignore'), '.env\n')
+      git(pushed, 'add', '.gitignore')
+      git(pushed, 'commit', '-qm', 'ignore')
+      git(pushed, 'push', '-q', 'origin', 'HEAD')
+      assert.match(plan(pushed), /would delete/)
+
+      const stashed = repo('stashed')
+      fs.writeFileSync(path.join(stashed, 'a.txt'), 'changed\n')
+      git(stashed, 'stash')
+      assert.match(plan(stashed), /refusing to delete stashed: 1 stash/)
+
+      const detached = repo('detached')
+      git(detached, 'checkout', '-q', '--detach')
+      git(detached, 'commit', '-q', '--allow-empty', '-m', 'b')
+      assert.match(plan(detached), /refusing to delete detached: 1 commit/)
+
+      const broken = repo('broken')
+      fs.rmSync(path.join(broken, '.git', 'HEAD'))
+      assert.match(plan(broken), /refusing to delete broken: git cannot read/)
+
+      const outer = path.join(homeDir, 'outer')
+      fs.mkdirSync(outer)
+      fs.renameSync(repo('inner'), path.join(outer, 'inner'))
+      fs.writeFileSync(path.join(outer, 'inner', 'new.txt'), 'new\n')
+      assert.match(plan(outer), /refusing to delete outer: 1 uncommitted change.*outer\/inner/)
+
+      assert.match(plan(tmp), /refusing to delete .*home folder/)
 
       const delOut = runCrunes(workDir, ['-p', 'run', 'bucket', 'delete', 'notes', '--yes'], env)
       assert.match(delOut, /deleted/)
