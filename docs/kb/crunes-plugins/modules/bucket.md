@@ -24,4 +24,4 @@ Installed globally with `-g` (`crunes plugin install crunes-plugins@bucket -g`).
 
 ## Permissions
 
-Declares `fs.read`, `fs.write` (on `**` and `~/.bucket/buckets.json`), `fs.mkdir:**`, `fs.rm:**`, `fs.glob:**::*`, and `shell.run:git *`.
+Declares `fs.read`, `fs.write` and `fs.glob` everywhere, because a bucket can be any folder, and `shell.run` for the git commands it uses. Deleting a folder is checked as `fs.write`.

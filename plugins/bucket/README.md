@@ -15,6 +15,5 @@ crunes -p run bucket delete notes --yes
 
 ## Permissions
 
-- **`fs.read` / `fs.write`:** `**`, `~/.bucket/buckets.json` (read/update bucket registry and inspect bucket READMEs)
-- **`fs.mkdir` / `fs.rm` / `fs.glob`:** `**` (create/delete buckets and list folder entries)
-- **`shell.run`:** `git *` (`--git` init and git state inspection)
+- **`fs.read` / `fs.write` / `fs.glob`:** everywhere, because a bucket can be any folder on any drive. Writing includes deleting, which only `delete --yes` does.
+- **`shell.run`:** the git commands it uses: `init`, `status`, `rev-parse`, `rev-list`, `stash list`, `remote get-url`

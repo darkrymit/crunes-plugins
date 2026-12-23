@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { loadViewCode, parseDot, parseTlcOutput, renderStatechart } from '../src/tla.js'
+
+const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src')
+const localCrunesCli = path.resolve(srcDir, '../../../../crunes-cli/dist/cli.js')
+
+function runCrunes(cwd, args, env) {
+  const cli = fs.existsSync(localCrunesCli) ? localCrunesCli : fileURLToPath(import.meta.resolve('@darkrymit/crunes-cli'))
+  return execFileSync(process.execPath, [cli, ...args], { cwd, env, encoding: 'utf8' })
+}
+
+/** Puts a stand-in for an external program first on the PATH; the .cmd is only for where.exe to find. */
+function fakeProgram(dir, name, script) {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  if (process.platform === 'win32') fs.writeFileSync(path.join(dir, `${name}.cmd`), '@echo off\r\n')
+}
+
+function withPath(dir, extra = {}) {
+  const key = Object.keys(process.env).find(k => k.toLowerCase() === 'path') || 'PATH'
+  return { ...process.env, [key]: `${dir}${path.delimiter}${process.env[key] || ''}`, ...extra }
+}
 
 test('parseTlcOutput reports pass and state stats on clean TLC run', () => {
   const out = `
@@ -166,4 +191,29 @@ digraph DiskGraph {
   assert.match(chart, /S2 --> S3: payment settles twice/)
   assert.match(chart, /class S1 ok/)
   assert.match(chart, /class S3 breaks/)
+})
+
+test('installs and runs TLC with only the grants plugin.json declares', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-tla-test-'))
+  try {
+    const bin = path.join(tmp, 'bin')
+    const work = path.join(tmp, 'work')
+    fs.cpSync(srcDir, path.join(work, '.crunes', 'runes', 'tla'), { recursive: true })
+    const { permissions } = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.tla.run
+    fs.writeFileSync(path.join(work, '.crunes', 'config.json'), JSON.stringify({
+      format: '1',
+      runes: { tla: { run: { command: '.crunes/runes/tla/index.rune.js', permissions } } },
+    }))
+    fs.writeFileSync(path.join(work, 'Spec.tla'), '---- MODULE Spec ----\n====\n')
+    fs.writeFileSync(path.join(work, 'Spec.cfg'), 'INIT Init\n')
+    fakeProgram(bin, 'curl', 'for a; do [ "$p" = -o ] && echo jar > "$a"; p="$a"; done')
+    fakeProgram(bin, 'java', 'echo "Error: Invariant Inv is violated by the initial state:"; echo "x = 0"')
+    const env = withPath(bin, { HOME: tmp, USERPROFILE: tmp })
+
+    assert.match(runCrunes(work, ['-p', 'run', 'tla', 'install'], env), /Installed .*tla2tools\.jar/)
+    assert.match(runCrunes(work, ['-p', 'run', 'tla', 'doctor'], env), /java: ok[\s\S]*tlc: jar/)
+    assert.match(runCrunes(work, ['-p', 'run', 'tla', 'check', 'Spec.tla', '--config', 'Spec.cfg'], env), /Violation: Invariant Inv violated/)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
+  }
 })

@@ -112,7 +112,7 @@ async function extractSingleFrame(videoPath, outDir, seconds) {
 }
 
 async function transcribeWithWhisper(videoPath, model = 'medium') {
-  const scriptPath = await fs.resolve('@plugin/scripts/transcribe.py')
+  const scriptPath = (await fs.resolve('@plugin/scripts/transcribe.py')).replace(/\\/g, '/')
   if (!(await fs.exists('@plugin/scripts/transcribe.py'))) {
     throw new Error(`transcribe.py script not found at ${scriptPath}`)
   }
@@ -142,7 +142,7 @@ async function resolveScript(relPath) {
 }
 
 async function ocrSlides(framesDir) {
-  const scriptPath = await resolveScript('scripts/ocr.py')
+  const scriptPath = (await resolveScript('scripts/ocr.py')).replace(/\\/g, '/')
   const prefix = (await hasBin('uv'))
     ? 'uv run --with rapidocr-onnxruntime --with pillow python -X utf8 -I'
     : 'python -X utf8 -I'

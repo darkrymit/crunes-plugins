@@ -115,7 +115,7 @@ describe('source.rune.js (E2E isolate)', () => {
             source: {
               run: {
                 command: '.crunes/runes/source/index.rune.js',
-                permissions: { allow: ['fs.read:**', 'fs.write:**', 'fs.glob:**::*'] },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.source.run.permissions,
               },
             },
           },
@@ -139,6 +139,31 @@ describe('source.rune.js (E2E isolate)', () => {
       fs.writeFileSync(path.join(tmp, 'data.txt'), 'beta\n', 'utf8')
       const movedOut = runCrunes(tmp, ['-p', 'run', 'source', 'check', 'sources.json'])
       assert.match(movedOut, /data\s+file\s+moved/)
+
+      // The git commands and the folder walk, on the project folder itself and on one inside it.
+      const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
+      const remote = path.join(tmp, 'remote')
+      fs.mkdirSync(path.join(tmp, 'art'))
+      fs.writeFileSync(path.join(tmp, 'art', 'a.txt'), 'a')
+      git(tmp, 'init', '-q')
+      git(tmp, 'commit', '-q', '--allow-empty', '-m', 'one')
+      git(tmp, 'clone', '-q', '--bare', '.', remote)
+      git(tmp, 'clone', '-q', remote, 'clone')
+      fs.writeFileSync(
+        path.join(tmp, 'repos.json'),
+        JSON.stringify({
+          sources: [
+            { id: 'here', type: 'git-repo', location: '.' },
+            { id: 'clone', type: 'git-repo', location: 'clone' },
+            { id: 'art', type: 'file', location: 'art' },
+          ],
+        }),
+        'utf8'
+      )
+      const repos = runCrunes(tmp, ['-p', 'run', 'source', 'record', 'repos.json'])
+      assert.match(repos, /here\s+git-repo\s+recorded\s+\w+ \(local\)/)
+      assert.match(repos, /clone\s+git-repo\s+recorded\s+\w+ \(upstream\)/)
+      assert.match(repos, /art\s+file\s+recorded/)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
@@ -173,9 +198,7 @@ describe('source.rune.js (E2E isolate)', () => {
             source: {
               run: {
                 command: '.crunes/runes/source/index.rune.js',
-                permissions: {
-                  allow: ['fs.read:**', 'fs.write:**', 'fs.glob:**::*', 'shell.run:*', 'os.platform'],
-                },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.source.run.permissions,
               },
             },
           },

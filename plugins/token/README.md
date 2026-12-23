@@ -13,4 +13,4 @@ cat package.json | crunes -p run token count -
 ## Permissions
 
 - **`fs.read`:** `.`, `**` (read target files and directory stats)
-- **`fs.glob`:** `**::*` (expand directory targets, ignoring `node_modules/**` and `.git/**`)
+- **`fs.glob`:** `**::**/*` (list the files of a folder target, without `node_modules` and `.git`)

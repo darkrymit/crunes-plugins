@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { outlineBrace, outlinePython, outlineSource } from '../src/outline.js'
+import { EXT_MAP, outlineBrace, outlinePython, outlineSource } from '../src/outline.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const srcDir = path.resolve(__dirname, '../src')
@@ -159,6 +159,13 @@ describe('outlineSource (pure unit)', () => {
     assert.ok(out.includes('        ...'))
     assert.ok(!out.includes('y = x + 1'))
   })
+})
+
+it('a folder is searched, and may be searched, for exactly the supported file types', () => {
+  const pattern = `**/*.{${Object.keys(EXT_MAP).map(e => e.slice(1)).sort().join(',')}}`
+  const { allow } = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.outline.run.permissions
+  assert.ok(allow.includes(`fs.glob:**::${pattern}`), `plugin.json does not grant ${pattern}`)
+  assert.ok(fs.readFileSync(path.join(srcDir, 'index.rune.js'), 'utf8').includes(`'${pattern}'`), `the rune does not ask for ${pattern}`)
 })
 
 describe('outline.rune.js (E2E isolate)', () => {

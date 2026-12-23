@@ -16,5 +16,5 @@ crunes -p run media frames ./video.mp4 --out ./frames --from 10 --to 20
 
 ## Permissions
 
-- **`fs.read` / `fs.write` / `fs.glob`:** `**` (read source videos, write timelines/frames, zip/unzip `.mcf` archives)
-- **`shell.run`:** `yt-dlp *`, `gallery-dl *`, `uvx *`, `uv *`, `ffmpeg *`, `python *`, `where.exe *`, `which *`
+- **`fs.read` / `fs.write` / `fs.glob`:** the project and your home folder (source videos, and output wherever `--out` points)
+- **`shell.run`:** `yt-dlp` and `gallery-dl`, directly or through `uvx` / `uv run`; `ffmpeg`; the plugin's own `transcribe.py` and `ocr.py`, through `uv` or `python`; `which` / `where.exe` for those programs

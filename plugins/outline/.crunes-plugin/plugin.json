@@ -10,7 +10,7 @@
           "allow": [
             "fs.read:.",
             "fs.read:**",
-            "fs.glob:**::**/*"
+            "fs.glob:**::**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}"
           ],
           "deny": []
         }

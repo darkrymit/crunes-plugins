@@ -10,7 +10,7 @@
           "allow": [
             "fs.read:.",
             "fs.read:**",
-            "fs.glob:**::*"
+            "fs.glob:**::**/*"
           ],
           "deny": []
         }

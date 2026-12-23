@@ -1,11 +1,13 @@
 import { fs, rune, section, stdin } from '@utils'
-import { isSupported, outlineSource } from './outline.js'
+import { outlineSource } from './outline.js'
+
+// Every key of EXT_MAP. Spelled out because plugin.json has to grant this very string.
+const CODE_FILES = '**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}'
 
 async function listCodeFiles(dir) {
-  const matched = await fs.glob('**/*', { cwd: dir, ignore: ['**/node_modules/**', '**/.git/**'] })
+  const matched = await fs.glob(CODE_FILES, { cwd: dir, ignore: ['**/node_modules/**', '**/.git/**'] })
   const prefix = dir.replace(/[/\\]+$/, '')
   return matched
-    .filter(isSupported)
     .sort()
     .map(m => (prefix === '.' ? m : `${prefix}/${m}`))
 }

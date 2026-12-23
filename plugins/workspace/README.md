@@ -17,7 +17,13 @@ crunes -p run workspace prep <slug>
 crunes -p run workspace remove <slug> [--force]
 ```
 
-`new`, `prep` and `remove` run from the repository root, or from a subfolder with its own `.crunes/config.json`; `list` works anywhere in the repository. The first `new` adds `/toolkit/workspaces/` to `.git/info/exclude`, unless it is ignored already. A workspace whose folder was deleted by hand is listed as `missing`; `remove` clears it.
+`new`, `prep` and `remove` run from the repository root, or from a subfolder with its own `.crunes/config.json`; `list` works anywhere in the repository. The first `new` puts a `.gitignore` into `toolkit/workspaces/`, so the folder stays out of `git status`. A workspace whose folder was deleted by hand is listed as `missing`; `remove` clears it.
+
+## Permissions
+
+- **`shell.run`:** the git commands it uses: `worktree list/add/remove`, `status`, and lookups (`rev-parse`, `rev-list`, `show-ref`, `symbolic-ref`). No push, reset or checkout.
+- **`fs.write`:** `toolkit/workspaces/**`; **`fs.read`:** `**`
+- **`rune.run`:** `workspace-setup`, your own hook, which runs with the permissions you give it
 
 ## Optional Project Setup Hook (`workspace-setup`)
 

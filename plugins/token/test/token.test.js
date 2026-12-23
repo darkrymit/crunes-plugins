@@ -56,7 +56,7 @@ describe('token.rune.js (E2E isolate)', () => {
             token: {
               run: {
                 command: '.crunes/runes/token/index.rune.js',
-                permissions: { allow: ['fs.read:.', 'fs.read:**', 'fs.glob:**::*'] },
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.token.run.permissions,
               },
             },
           },
