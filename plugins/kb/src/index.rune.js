@@ -284,7 +284,7 @@ async function renderBrief(doc) {
  * shell grant, and the only thing plain grep lacks is knowing where the bundles
  * are, which list already prints. */
 function normaliseRef(ref) {
-  return ref.replace(/\\/g, '/').replace(/:\d+(:.*)?$/, '')
+  return ref.replace(/\\/g, '/').replace(/^\.\//, '').replace(/:\d+(:.*)?$/, '')
 }
 
 function resolveRef(ref, bundles, kbFilter) {
