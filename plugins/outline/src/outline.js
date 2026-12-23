@@ -64,6 +64,38 @@ function regexEnd(line, start) {
 }
 
 /**
+ * Position of the `)` closing the parameter list around the `{` at line `i`, column `j`, or null when that brace
+ * is not inside one. A parameter list is told from call arguments by the body or arrow that follows it.
+ */
+function paramsEnd(lines, i, j) {
+  if (/(?:\)|=>)\s*$/.test(lines[i].slice(0, j))) return null // this brace is itself a body
+  let depth = 0
+  for (let l = i; l < lines.length; l++) {
+    const line = lines[l]
+    for (let k = l === i ? j : 0; k < line.length; k++) {
+      const c = line[k]
+      if (c === '"' || c === "'" || c === '`') {
+        k = stringEnd(line, k + 1, c)
+        if (k === -1 || line[k] !== c) return null
+      } else if (c === '/' && line[k + 1] === '/') {
+        break
+      } else if (c === '/' && line[k + 1] === '*') {
+        k = line.indexOf('*/', k + 2) + 1
+        if (k === 0) return null
+      } else if (c === '/') {
+        const end = regexEnd(line, k)
+        if (end !== -1) k = end
+      } else if (c === '{' || c === '(' || c === '[') {
+        depth++
+      } else if (c === '}' || c === ')' || c === ']') {
+        if (--depth < 0) return c === ')' && /^\s*(?::.*)?(?:\{|=>)/.test(line.slice(k + 1)) ? { line: l, col: k } : null
+      }
+    }
+  }
+  return null
+}
+
+/**
  * Collapse brace-enclosed method/function bodies into `{ /* ... *\/ }`.
  * Preserves annotations, decorators, signatures, interfaces, and class bodies.
  * Supports stripping comments and imports by default (opt-in via options).
@@ -81,6 +113,7 @@ export function outlineBrace(source, options = {}) {
   const templates = [] // brace depth at each `${` still open, so its `}` resumes the template
   let skippingBody = false
   let skipUntilDepth = 0
+  let params = null // where the parameter list being read ends; braces before it are not bodies
 
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i]
@@ -172,6 +205,7 @@ export function outlineBrace(source, options = {}) {
     for (let j = 0; j < rawLine.length; j++) {
       const c = rawLine[j]
       const prev = j > 0 ? rawLine[j - 1] : ''
+      if (params && i === params.line && j >= params.col) params = null
 
       if (inBlockComment) {
         if (prev === '*' && c === '/') inBlockComment = false
@@ -214,6 +248,8 @@ export function outlineBrace(source, options = {}) {
             /\b(function|fn|func|def|void|int|bool|string|public|private|protected|async|static)\b/.test(prefix) ||
             prefix.includes(')'))
         ) {
+          if (!params) params = paramsEnd(lines, i, j)
+          if (params) continue
           opensBody = true
           openBraceIdx = j
           skipUntilDepth = braceDepth - 1
