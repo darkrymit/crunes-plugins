@@ -19,6 +19,8 @@ Each armed timer is one file, `~/.signal/armed/<token>.json`, with one backgroun
 
 Because timers do not share a file, commands that run at the same moment cannot undo each other, and a damaged file costs one timer. Timers do not survive a restart: their files are cleared away by the next command.
 
+`set` refuses a command that is not found, since a failed start would go unseen later.
+
 The fired command runs directly as a detached process with a hidden window, with the stored arguments as plain argv. Shell features such as pipes and `&&` are not interpreted; wrap them yourself, e.g. `-- bash -c '...'`.
 
 ## Permissions
