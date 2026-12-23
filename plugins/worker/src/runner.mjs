@@ -3,13 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const hex = process.argv[2]
-if (!hex) {
-  console.error('worker runner: missing payload')
-  process.exit(2)
-}
-
-const payload = JSON.parse(Buffer.from(hex, 'hex').toString('utf8'))
+const chunks = []
+for await (const chunk of process.stdin) chunks.push(chunk)
+const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'))
 const rawFile = String(payload.profileFile || '')
 const resolved = rawFile.startsWith('~/') || rawFile.startsWith('~\\')
   ? path.join(os.homedir(), rawFile.slice(2))
@@ -36,7 +32,8 @@ if (!spec || !spec.cmd) {
 const opts = {
   cwd: spec.cwd || process.cwd(),
   env: spec.env ? { ...process.env, ...spec.env } : process.env,
-  stdio: ['ignore', 'inherit', 'inherit'],
+  stdio: [spec.input === undefined ? 'ignore' : 'pipe', 'inherit', 'inherit'],
+  input: spec.input,
   shell: false,
 }
 
@@ -49,7 +46,11 @@ if (res.error && res.error.code === 'ENOENT' && process.platform === 'win32') {
 }
 
 if (res.error) {
-  console.error(res.error.message)
+  console.error(
+    ['E2BIG', 'ENAMETOOLONG'].includes(res.error.code)
+      ? `the prompt is too long for an argument of ${spec.cmd}: let ${resolved} return it as "input", which goes to its stdin`
+      : res.error.message
+  )
   process.exit(1)
 }
 

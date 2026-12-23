@@ -1,4 +1,4 @@
-import { fs, rune, section, shell } from '@utils'
+import { fs, rune, section, shell, stdin } from '@utils'
 import {
   DEFAULT_MODEL,
   FOLDER_GLOB,
@@ -33,7 +33,7 @@ export function args(b) {
     })
     .command('run', 'Run a worker with a prompt', c => {
       c.positional('<name>', 'Worker name')
-       .positional('<prompt>', 'Prompt to pass to the worker')
+       .positional('<prompt>', 'Prompt to pass to the worker, or - to read it from a pipe')
        .option('-s, --session <id>', 'Session ID to resume or create')
     })
 }
@@ -63,13 +63,13 @@ export async function run(parsed) {
   if (cmd === 'run') {
     const entry = findWorker(await folderPaths(), parsed.name)
     const scriptPath = `${CRUNES_PLUGIN_ROOT}/src/runner.mjs`.replace(/\\/g, '/')
-    const cmdStr = runnerCommand({
-      scriptPath,
-      profileFile: entry.file,
-      prompt: parsed.prompt,
-      session: parsed.session,
+    const prompt = parsed.prompt === '-' ? await stdin.read() : parsed.prompt
+    if (!prompt?.trim()) throw new Error('no prompt: pass it as text, or pipe it in with -')
+    const res = await shell.exec(runnerCommand(scriptPath), {
+      throw: false,
+      timeout: 1800000,
+      stdin: JSON.stringify({ profileFile: entry.file, prompt, session: parsed.session }),
     })
-    const res = await shell.exec(cmdStr, { throw: false, timeout: 1800000 })
     const stdout = (res.stdout || '').trim()
     const stderr = (res.stderr || '').trim()
     if (res.exitCode !== 0) {
