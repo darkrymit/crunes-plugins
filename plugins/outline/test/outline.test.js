@@ -80,6 +80,42 @@ describe('outlineSource (pure unit)', () => {
     })
   }
 
+  const signatures = {
+    'destructured parameters': 'export function first(all, { prefix, now }) {',
+    'destructured parameters with nested defaults': "async function first({ a = { b: ')' }, c = [1] } = {}) {",
+    'destructured parameters over several lines': 'export function first({\n  a, // not a }) {\n  b = {},\n}) {',
+    'typed destructured parameters': 'function first({ a, b }: { a: string; b: number }): string {',
+    'an async arrow with destructured parameters': 'const first = async ({ a, b }) => {',
+  }
+  for (const [name, head] of Object.entries(signatures)) {
+    it(`keeps the whole signature for ${name}`, () => {
+      const out = outlineSource(`${head}\n  if (a) {\n    return { a }\n  }\n  return 2\n}\n${after}`, 'a.ts')
+      assert.equal(out, `${head} /* ... */ }\nfunction after() { /* ... */ }`)
+    })
+  }
+
+  it('keeps a constructor signature and the method after it', () => {
+    const js = 'class A {\n  constructor(x, { y, z } = {}) {\n    this.y = { y }\n  }\n  next() {\n    return 1\n  }\n}'
+    assert.equal(
+      outlineSource(js, 'a.js'),
+      'class A {\n  constructor(x, { y, z } = {}) { /* ... */ }\n  next() { /* ... */ }\n}'
+    )
+  })
+
+  it('still collapses function expressions chosen by a ternary', () => {
+    const js = `var pick = ok ? (function (o) {\n  o.x = 1\n}) : (function (o) {\n  o.y = 2\n})\n${after}`
+    const out = outlineSource(js, 'a.js')
+    assert.ok(!out.includes('o.x'))
+    assert.ok(out.includes('function after() { /* ... */ }'))
+  })
+
+  it('still collapses an object passed to a call', () => {
+    const js = 'class A {\n  field = make({\n    secret: 1,\n  })\n  next() {\n    return 1\n  }\n}'
+    const out = outlineSource(js, 'a.js')
+    assert.ok(!out.includes('secret'))
+    assert.ok(out.includes('next() { /* ... */ }'))
+  })
+
   it('keeps the method after a Java text block', () => {
     const java = [
       'class A {',
