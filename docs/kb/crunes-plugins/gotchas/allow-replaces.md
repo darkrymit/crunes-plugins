@@ -1,45 +1,44 @@
 ---
 type: gotcha
-title: Declaring allow replaces the plugin's grants
-description: A project that declares allow for a plugin rune discards the manifest's list rather than adding to it, so widening a plugin means restating every grant it already had.
+title: A plain allow replaces the plugin's grants
+description: A project that writes a plain allow for a plugin rune discards the manifest's list rather than adding to it, and a plain deny does the same, so adding one entry is written allow+ or deny+.
 tags: [permissions, plugin, configuration]
 ---
 
-# Declaring `allow` replaces the plugin's grants
+# A plain allow replaces the plugin's grants
 
-A plugin's manifest declares the permissions its runes need, and the user consents to them at install. The moment a project declares its own `allow` for that rune, **the manifest's list is gone** — replaced, not extended.
+A plugin's manifest declares the permissions its runes need, and the user consents to them at install. The moment a project writes its own `allow` for that rune, **the manifest's list is gone** — replaced, not extended.
 
 ```json
 {
   "runes": {
-    "crunes-plugins@kb:kb": {
-      "run": { "permissions": { "allow": ["fs.read:engine/docs/kb/**"] } }
+    "crunes-plugins@qdev:qdev": {
+      "run": { "permissions": { "allow": ["shell.job.write"] } }
     }
   }
 }
 ```
 
-That config does not add a second root to `kb`. It leaves `kb` with *only* that one grant, and the `docs/kb` root the plugin shipped with stops working.
+That config does not add one permission to `qdev`. It leaves `qdev` with *only* that one, and every command that worked before stops working.
 
-The correct edit restates everything:
+To add an entry, write `allow+`:
 
 ```json
-"allow": [
-  "fs.glob:docs/kb/**/*.md",
-  "fs.read:docs/kb/**",
-  "fs.glob:engine/docs/kb/**/*.md",
-  "fs.read:engine/docs/kb/**"
-]
+"permissions": { "allow+": ["shell.job.write"] }
 ```
 
-## Why replacement rather than union
+`crunes config allow crunes-plugins@qdev:qdev 'shell.job.write'` writes that. `allow-` removes an entry the plugin ships. Both need crunes 0.15; before it, the whole list had to be restated.
 
-Union is the more forgiving default and it cannot express the thing that matters: **a project restricting a plugin.** With additive semantics, a project could only ever widen what a plugin asked for, and narrowing a plugin you half-trust would be impossible.
+## `deny` follows the same rule
 
-`deny` is the other half of the rule and behaves the opposite way — it always unions, from every layer, so no layer can weaken a restriction another imposed.
+A plain `deny` replaces the denies beneath it, so writing one to forbid one thing more lifts what the plugin or the global config had forbidden. Write `deny+`. A list a project does not mention at all is inherited, so `allow+` alone leaves every `deny` in force.
+
+The rule for every layer is in the [permission concept](kb:crunes/concepts/permission.md).
+
+## Why a plain list replaces
+
+Union is the more forgiving default and it cannot express the thing that matters: **a project restricting a plugin.** With additive semantics alone, a project could only ever widen what a plugin asked for, and narrowing a plugin you half-trust would be impossible.
 
 ## How it presents
 
-It does not present as a configuration error. The config is valid, the rune runs, and one operation fails with a permission message naming a scope that looks like it should have been covered. The natural reading is *the grant is wrong*; the actual cause is *the other grants are missing*.
-
-Each plugin README prints the complete working `allow` block for exactly this reason — it is meant to be copied whole and edited, never assembled from the one line being added. See [read-only by default](/patterns/command-enablement.md).
+It does not present as a configuration error. The config is valid, the rune runs, and one operation fails with a permission message naming a scope that looks like it should have been covered. The natural reading is *the grant is wrong*; the actual cause is *the other grants are missing*. `crunes doctor` reports a plain list that hides a plugin's grants.

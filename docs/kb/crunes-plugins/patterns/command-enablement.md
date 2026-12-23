@@ -10,7 +10,7 @@ tags: [plugin, permissions, safety]
 A plugin whose commands only observe can ship them all on. A plugin that can also change something ships those commands **off**, and turning one on takes two deliberate edits in the project's config:
 
 1. **Name the command** in the plugin's enable var.
-2. **Add the grant** that command needs to the `allow` list.
+2. **Add the grant** that command needs to the plugin's list, with `allow+`.
 
 Neither edit alone does anything useful, and that is the design rather than an inconvenience.
 
@@ -26,14 +26,10 @@ The pair is what makes the capability set of an installed plugin **readable from
 
 `qdev` defaults to observation: logs, health, config reads, endpoints, dev-services, schema dumps, migration and cache and scheduler *listings*. Everything that changes state is off — config writes, migrations, cache clears, scheduler mutations, arbitrary SQL, workspace writes, log-level changes, and all of `server.*`.
 
-Starting a dev server is the clearest instance. It needs `server.start` in `qdev.enable` **and** `shell.job.start:mvnw quarkus:dev *` in `allow`. The grant is scoped to the command line it may start, so enabling the feature does not hand the plugin a general process spawner.
+Starting a dev server is the clearest instance. It needs `server.start` in `qdev.enable` **and** `shell.job.start:./mvnw quarkus:dev *` in `allow+`. The grant is scoped to the command line it may start, so enabling the feature does not hand the plugin a general process spawner.
 
 `server.reload` then needs one more grant than the rest, because it drives the running process through its stdin: `shell.job.write`, which `shell.job.read` does not cover. Read and write are separate tokens, and pairing them by eye is the mistake this pattern is meant to catch.
 
-## Declaring `allow` replaces, it does not extend
+## The grant is added, not restated
 
-The rule that makes this sharp and also makes it bite: **a project declaring `allow` for a plugin rune discards the plugin's own grants entirely.**
-
-So widening a plugin is never "add the one new line". It is "restate the working set, plus the new line". Omitting the rest does not leave them in place; it removes them, and commands that worked yesterday start failing.
-
-Each plugin's README prints the full working list for this reason, so the block is copied whole rather than assembled from memory. See [restating the grant list](/gotchas/allow-replaces.md).
+The added grant goes in `allow+`, which extends the plugin's own list. A plain `allow` replaces that list, and commands that worked yesterday start failing. See [a plain allow replaces the plugin's grants](/gotchas/allow-replaces.md).

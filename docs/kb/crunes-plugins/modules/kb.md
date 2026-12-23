@@ -10,31 +10,23 @@ resource: plugins/kb/
 
 Queries knowledge bundles: which exist, what is in one, and the text of a document. It is what reads this project's own bundles, including this one.
 
-Ships with a single root, `docs/kb`, and grants for exactly that path.
+Ships with a single root, `docs/kb`, and grants that follow the configured roots.
 
 ## Roots are configured, never discovered
 
-The plugin does not scan for bundles. Every root is named in `vars.roots`, and each needs its own pair of grants:
+The plugin does not scan for bundles. Every root is named in `vars.roots`:
 
 ```json
-"vars": { "roots": ["docs/kb/main", "engine/docs/kb"] },
-"run": {
-  "permissions": {
-    "allow": [
-      "fs.glob:docs/kb/main/**/*.md",
-      "fs.read:docs/kb/main/**",
-      "fs.glob:engine/docs/kb/**/*.md",
-      "fs.read:engine/docs/kb/**"
-    ]
-  }
-}
+"vars": { "roots": ["docs/kb/main", "engine/docs/kb"] }
 ```
+
+The plugin's own grants are written with `${vars:roots}`, which crunes fills in once for each root, so a root needs no permission beside it.
 
 **This is forced by how permissions work, not chosen for simplicity.** A grant is matched against the pattern string the rune passes to `fs.glob` — not against the paths that pattern resolves to. A rune that discovered a directory at runtime and built a glob from it would be passing a pattern nobody could have granted in advance, so the discovery would always be refused.
 
 Configuring roots turns that constraint into an explicit, auditable list. It also means **a bundle nobody registered is invisible rather than broken**: the files are there and the rune does not know about them. Registration and authorship are two separate acts, and forgetting the second is the most common way a new bundle appears to do nothing.
 
-Remember that declaring `allow` [replaces the plugin's grants](/gotchas/allow-replaces.md), so adding a root means restating the ones already there.
+A project that writes a plain `allow` for this rune [replaces those grants](/gotchas/allow-replaces.md), and then has to list a pair for every root itself.
 
 ## Auditing links
 

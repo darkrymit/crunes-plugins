@@ -43,13 +43,7 @@ Enabling a command is not enough — it also needs the permission its work requi
       "vars": { "qdev.enable": ["logs", "health", "server.start", "server.stop"] },
       "run": {
         "permissions": {
-          "allow": [
-            "http.fetch:POST::**/q/dev-mcp",
-            "http.fetch:POST::**/graphql",
-            "http.fetch:GET::**/q/health",
-            "ws.client:ws*://*/q/dev-ui/json-rpc-ws",
-            "cache.read:@local-cache::qdev-server",
-            "cache.write:@local-cache::qdev-server",
+          "allow+": [
             "shell.job.start:./mvnw quarkus:dev *",
             "shell.run:./mvnw quarkus:dev *",
             "shell.job.exists",
@@ -63,7 +57,7 @@ Enabling a command is not enough — it also needs the permission its work requi
 }
 ```
 
-All six of the plugin's own grants are restated there, and that is not redundancy: **declaring `allow` replaces the plugin's list entirely rather than adding to it.** Omit them and the commands that were working stop working.
+`allow+` adds to the plugin's own grants and needs crunes 0.15 or later. **A plain `allow` replaces the plugin's list instead**, and the commands that were working stop working.
 
 Starting a job is checked twice, once as a job and once as a shell command, so `server.start` needs both `shell.job.start` and `shell.run`.
 
