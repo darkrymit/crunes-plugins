@@ -1,0 +1,18 @@
+{
+  "format": "1",
+  "runes": {
+    "check": {
+      "name": "Usage Plugin Check",
+      "description": "Run usage plugin unit tests",
+      "run": {
+        "command": ".crunes/runes/check/src/index.rune.js",
+        "permissions": {
+          "allow": [
+            "shell.run:node --test test/usage.test.js"
+          ],
+          "deny": []
+        }
+      }
+    }
+  }
+}

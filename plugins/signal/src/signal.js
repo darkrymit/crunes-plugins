@@ -1,10 +1,15 @@
-// Pure registry logic for the signal plugin: no @utils imports so node --test can load it.
+// Pure timer logic for the signal plugin: no @utils imports so node --test can load it.
 //
-// The registry file is the source of truth. Each armed signal carries a random token,
-// and its sleeper (src/sleeper.mjs) fires it on wake only if the token still matches. A cancel or re-arm replaces or
-// drops the token, so a stale sleeper finds no match and exits without firing. Nothing
-// is ever killed: jobs are filed per project folder, so a cancel run from another folder
-// could not reach them.
+// Every armed timer is a file of its own, ~/.signal/armed/<token>.json, so commands that run at
+// the same moment never overwrite each other and a damaged file costs one timer, not all. Its
+// sleeper (src/sleeper.mjs) fires it only while that file exists: a cancel or a re-arm deletes
+// the file, and the sleeper notices and exits. Nothing is ever killed: jobs are filed per project
+// folder, so a cancel run from another folder could not reach them.
+
+export const ARMED_DIR = '~/.signal/armed'
+
+// A timer this late lost its sleeper, as after a restart.
+const ABANDONED_MS = 5 * 60_000
 
 const UNIT_MS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }
 
@@ -26,56 +31,51 @@ export function parseDuration(input) {
   return Math.round(total)
 }
 
-export function emptyRegistry() {
-  return { format: '1', signals: {} }
-}
-
-export function parseRegistry(text) {
-  if (!text || !String(text).trim()) return emptyRegistry()
-  const data = JSON.parse(text)
-  return { format: '1', signals: data && typeof data.signals === 'object' && data.signals ? data.signals : {} }
-}
-
 export function newToken(random = Math.random) {
   return random().toString(36).slice(2, 10) + random().toString(36).slice(2, 10)
 }
 
-export function setSignal(reg, { name, durationMs, cmd, now, token }) {
+export function newSignal({ name, durationMs, cmd, now, token }) {
   const clean = String(name ?? '').trim()
   if (!clean) throw new Error('signal name is required')
   if (!Array.isArray(cmd) || cmd.length === 0) throw new Error('command is required: set <name> --in <dur> -- <cmd...>')
-  const sig = { name: clean, token, durationMs, cmd, createdAt: now, firesAt: now + durationMs }
-  reg.signals[clean] = sig
-  return sig
+  return { name: clean, token, durationMs, cmd, createdAt: now, firesAt: now + durationMs }
 }
 
-function select(reg, { names = [], prefix }) {
-  const all = Object.values(reg.signals)
-  if (prefix) return all.filter(s => s.name.startsWith(prefix))
-  return names.map(n => reg.signals[n]).filter(Boolean)
+/** The timer a file holds, or null when the file is damaged. */
+export function parseSignal(text) {
+  try {
+    const sig = JSON.parse(text)
+    return sig && sig.name && sig.token && Array.isArray(sig.cmd) ? sig : null
+  } catch {
+    return null
+  }
 }
 
-export function cancelSignals(reg, { names, prefix }) {
-  if ((!names || names.length === 0) && !prefix) throw new Error('provide signal <names...> or --prefix <prefix>')
-  const hits = select(reg, { names, prefix })
-  for (const s of hits) delete reg.signals[s.name]
-  return hits.map(s => s.name)
+export function isAbandoned(sig, now) {
+  return now - sig.firesAt > ABANDONED_MS
 }
 
-export function listSignals(reg, { prefix, now }) {
-  return Object.values(reg.signals)
+/** The timers `sig` takes over from; of two armed at once under one name, exactly one stays. */
+export function replacedBy(all, sig) {
+  return all.filter(
+    s =>
+      s.name === sig.name &&
+      s.token !== sig.token &&
+      (s.createdAt < sig.createdAt || (s.createdAt === sig.createdAt && s.token < sig.token))
+  )
+}
+
+export function selectSignals(all, { names = [], prefix } = {}) {
+  if (names.length === 0 && !prefix) throw new Error('provide signal <names...> or --prefix <prefix>')
+  return all.filter(s => names.includes(s.name) || (prefix && s.name.startsWith(prefix)))
+}
+
+export function listSignals(all, { prefix, now }) {
+  return all
     .filter(s => !prefix || s.name.startsWith(prefix))
     .map(s => ({ ...s, remainingMs: Math.max(0, s.firesAt - now) }))
     .sort((a, b) => a.firesAt - b.firesAt || a.name.localeCompare(b.name))
-}
-
-// Returns the signal to fire and removes it, or null when the token no longer matches
-// (cancelled or re-armed since this sleeper started).
-export function takeDue(reg, { name, token }) {
-  const sig = reg.signals[name]
-  if (!sig || sig.token !== token) return null
-  delete reg.signals[name]
-  return sig
 }
 
 // Display only: the stored argv joined with POSIX single quotes for `list`.

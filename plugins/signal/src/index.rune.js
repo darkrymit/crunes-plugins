@@ -1,29 +1,38 @@
 import { fs, rune, section, shell } from '@utils'
 import {
-  cancelSignals,
+  ARMED_DIR,
   formatDuration,
+  isAbandoned,
   listSignals,
+  newSignal,
   newToken,
   parseDuration,
-  parseRegistry,
-  setSignal,
+  parseSignal,
+  replacedBy,
+  selectSignals,
   shellQuote,
   sleeperCommand,
 } from './signal.js'
 
-const REGISTRY_DIR = '~/.signal'
-const REGISTRY = '~/.signal/signals.json'
+const fileOf = token => `${ARMED_DIR}/${token}.json`
 
-async function withRegistry(fn) {
-  const text = (await fs.exists(REGISTRY)) ? await fs.read(REGISTRY) : ''
-  const reg = parseRegistry(text)
-  const before = JSON.stringify(reg)
-  const result = await fn(reg)
-  if (JSON.stringify(reg) !== before) {
-    await fs.mkdir(REGISTRY_DIR)
-    await fs.write(REGISTRY, JSON.stringify(reg, null, 2))
+/** Every armed timer; files that are damaged or whose sleeper is gone are cleared away. */
+async function readArmed(now) {
+  await fs.mkdir(ARMED_DIR)
+  const armed = []
+  for (const file of await fs.glob('*.json', { cwd: ARMED_DIR })) {
+    const path = `${ARMED_DIR}/${file}`
+    const text = await fs.read(path, { throw: false })
+    if (text === null) continue
+    const sig = parseSignal(text)
+    if (sig && !isAbandoned(sig, now)) armed.push(sig)
+    else await fs.remove(path)
   }
-  return result
+  return armed
+}
+
+async function removeAll(signals) {
+  for (const s of signals) await fs.remove(fileOf(s.token))
 }
 
 function asArray(val) {
@@ -58,28 +67,31 @@ export async function run(parsed) {
   if (stop) return stop
   const cmd = parsed.$command
 
+  const now = Date.now()
+
   if (cmd === 'set') {
     if (!parsed.in) throw new Error('--in <duration> is required')
     const durationMs = parseDuration(parsed.in)
-    const token = newToken()
-    const sig = await withRegistry(async reg =>
-      setSignal(reg, { name: parsed.name, durationMs, cmd: asArray(parsed.cmd), now: Date.now(), token })
-    )
-    // Shortcut: a cancelled or re-armed signal's sleeper stays alive until its deadline; upgrade: kill by job id once jobs are reachable across project folders
+    const sig = newSignal({ name: parsed.name, durationMs, cmd: asArray(parsed.cmd), now, token: newToken() })
+    await fs.mkdir(ARMED_DIR)
+    // Written under another name first, so a crash or a reader never meets half a file.
+    const partial = `${ARMED_DIR}/${sig.token}.tmp`
+    await fs.write(partial, JSON.stringify(sig, null, 2))
+    await fs.move(partial, fileOf(sig.token))
+    await removeAll(replacedBy(await readArmed(now), sig))
     const scriptPath = `${CRUNES_PLUGIN_ROOT}/src/sleeper.mjs`.replace(/\\/g, '/')
-    await shell.job.start(sleeperCommand({ scriptPath, token, durationMs }))
+    await shell.job.start(sleeperCommand({ scriptPath, token: sig.token, durationMs }))
     return out('set', `armed ${sig.name} for ${formatDuration(durationMs)}`, { signal: sig })
   }
 
   if (cmd === 'cancel') {
-    const cancelled = await withRegistry(async reg =>
-      cancelSignals(reg, { names: asArray(parsed.names), prefix: parsed.prefix })
-    )
-    return out('cancel', `cancelled ${cancelled.length} signal${cancelled.length === 1 ? '' : 's'}`, { cancelled })
+    const hits = selectSignals(await readArmed(now), { names: asArray(parsed.names), prefix: parsed.prefix })
+    await removeAll(hits)
+    return out('cancel', `cancelled ${hits.length} signal${hits.length === 1 ? '' : 's'}`, { cancelled: hits.map(s => s.name) })
   }
 
   if (cmd === 'list') {
-    const rows = await withRegistry(async reg => listSignals(reg, { prefix: parsed.prefix, now: Date.now() }))
+    const rows = listSignals(await readArmed(now), { prefix: parsed.prefix, now })
     if (parsed.json) return [section.create('signal:list', { type: 'json', value: rows })]
     const lines = rows.map(s => `${s.name}  fires in ${formatDuration(s.remainingMs)}  ${shellQuote(s.cmd)}`)
     return out('list', lines.join('\n') || 'no armed signals', { signals: rows })

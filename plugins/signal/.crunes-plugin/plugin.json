@@ -8,9 +8,10 @@
         "command": "src/index.rune.js",
         "permissions": {
           "allow": [
-            "fs.read:~/.signal/signals.json",
-            "fs.write:~/.signal/signals.json",
-            "fs.write:~/.signal",
+            "fs.glob:~/.signal/armed::*.json",
+            "fs.read:~/.signal/armed/*",
+            "fs.write:~/.signal/armed",
+            "fs.write:~/.signal/armed/*",
             "shell.job.start:*",
             "shell.run:*"
           ],

@@ -36,6 +36,7 @@ crunes plugin install crunes-plugins@kb
 | [`signal`](plugins/signal) | Named timers that run a command when they expire; cancel by name or prefix from any folder. |
 | [`worker`](plugins/worker) | Registers and runs named CLI worker profiles (`~/.worker/workers.json` plus one `.mjs` file per worker). |
 | [`workspace`](plugins/workspace) | Task-isolated git worktrees (`list`, `new`, `prep`, `remove`) with rollback; project-specific setup runs in an optional local rune named by `vars.setupRune` (default `workspace-setup`). |
+| [`usage`](plugins/usage) | How much of each AI subscription is left and when it resets (Codex, Claude and Antigravity), asked through each tool's own program. |
 | [`tla`](plugins/tla) | Runs TLC model checking on TLA+ specs and renders counterexamples as Mermaid statecharts. |
 
 ## Project Plugins
