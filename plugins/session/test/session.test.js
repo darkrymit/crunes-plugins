@@ -809,6 +809,27 @@ describe('session.js (large and broken transcripts)', () => {
     }
   })
 
+  it('takes a Claude failure from the result, not from output that mentions an exit code', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-exit-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const file = path.join(tmp, 'exit.jsonl')
+      const row = (type, content) => ({ type, timestamp: '2026-12-06T10:00:00.000Z', cwd: '/w', message: { id: `m${content[0].id}`, role: type, content } })
+      const bash = id => row('assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command: `cat ${id}.log` } }])
+      const done = (id, content, isError) => row('user', [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }])
+      fs.writeFileSync(file, [
+        row('user', [{ type: 'text', text: 'read the logs' }]),
+        bash('a'), done('a', 'log:\nExit code 1\nCommand exited with code 2\n{"exit_code": 3}', false),
+        bash('b'), done('b', 'Exit code 4\nno such file', true),
+      ].map(o => JSON.stringify(o)).join('\n') + '\n')
+      const { meta } = await parseSession(file, { homeDir: tmp })
+      assert.deepEqual(meta.errors.map(e => [e.target.includes('b.log'), e.summary]), [[true, 'no such file']])
+    } finally {
+      await env.cleanup()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('searches inside dropped tool output and reports a session it cannot read', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-search-'))
     const env = setupCrunesTest({ cwd: tmp })
@@ -1141,6 +1162,10 @@ describe('session.js (Pi)', () => {
       assert.equal(sessions[0].project, 'demo-app')
       assert.equal(sessions[0].title, 'is the build green?')
       assert.equal(sessions[0].usage.total, 2080)
+
+      const byPath = await parseSession(path.join(dir, `2026-12-06T10-00-00-000Z_${id}.jsonl`), { homeDir: tmp })
+      assert.equal(byPath.meta.harness, 'pi')
+      assert.equal(byPath.meta.toolCounts.bash, 1)
 
       const parsed = await parseSession('44444444', { homeDir: tmp, harness: 'pi' })
       assert.equal(parsed.meta.toolCounts.bash, 1)
