@@ -7,11 +7,9 @@ export async function runEndpoints(baseUrl) {
   if (endpoints.length === 0) {
     return section.create('qdev-endpoints', { type: 'markdown', content: 'No endpoints found.' })
   }
-  const lines = endpoints.map(e => {
-    const method = (e.httpMethod ?? e.method ?? '').padEnd(7)
-    const path = e.uri ?? e.path ?? e.url ?? ''
-    const handler = e.className ?? e.handler ?? ''
-    return handler ? `${method}  ${path}  (${handler})` : `${method}  ${path}`
+  return section.create('qdev-endpoints', {
+    type: 'table',
+    columns: ['Method', 'Path', 'Handler'],
+    rows: endpoints.map(e => [e.httpMethod ?? e.method ?? '', e.uri ?? e.path ?? e.url ?? '', e.className ?? e.handler ?? '']),
   })
-  return section.create('qdev-endpoints', { type: 'markdown', content: `**${endpoints.length} endpoints**\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`` })
 }

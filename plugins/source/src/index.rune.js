@@ -43,6 +43,9 @@ export async function run(parsed) {
     return [section.create(`source:${cmd}`, { type: 'json', value: rows })]
   }
 
-  const content = rows.map(r => [r.id, r.type, r.status, r.detail].join('\t')).join('\n')
-  return [section.create(`source:${cmd}`, { type: 'markdown', content, rows })]
+  return [section.create(`source:${cmd}`, {
+    type: 'table',
+    columns: ['ID', 'Type', 'Status', 'Detail'],
+    rows: rows.map(r => [r.id, r.type, r.status, r.detail]),
+  })]
 }

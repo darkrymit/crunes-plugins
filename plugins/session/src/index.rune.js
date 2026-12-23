@@ -246,12 +246,16 @@ export async function run(parsed) {
     if (hits.length === 0) {
       return [section.create('session', { type: 'markdown', content: `No matching transcript lines found.${skipNote}`, hits: [] })]
     }
-    const lines = hits.map(h => {
-      const hBadge = h.harness === 'claude' ? 'claude' : h.harness === 'codex' ? 'codex ' : h.harness === 'gemini' ? 'gemini' : h.harness === 'pi' ? 'pi    ' : 'agy   '
-      const loc = h.turnNum ? `U/A#${h.turnNum} step #${h.step}` : `step #${h.step}`
-      return `${h.shortId}  ${hBadge}  ${(h.project || 'unknown').padEnd(14).slice(0, 14)}  [${loc} · ${h.kind}]  ${h.snippet}`
-    })
-    return [section.create('session', { type: 'markdown', content: lines.join('\n') + skipNote, hits })]
+    const out = [section.create('session', {
+      type: 'table',
+      columns: ['ID', 'Harness', 'Project', 'Turn', 'Step', 'Kind', 'Text'],
+      rows: hits.map(h => [h.shortId, h.harness, h.project || 'unknown', h.turnNum || null, h.step, h.kind, h.snippet]),
+      hits,
+    })]
+    if (skipNote) {
+      out.push(section.create('session-skipped', { type: 'text', content: skipNote.trim() }))
+    }
+    return out
   }
 
   if (cmd === 'digest' || cmd === 'read') {

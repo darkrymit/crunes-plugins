@@ -6,7 +6,7 @@ export async function runWorkspaceList(baseUrl) {
   if (!Array.isArray(items) || items.length === 0) {
     return section.create('qdev-workspace', { type: 'markdown', content: 'No workspace items found.' })
   }
-  return section.create('qdev-workspace', { type: 'markdown', content: '```\n' + items.join('\n') + '\n```' })
+  return section.create('qdev-workspace', { type: 'list', items })
 }
 
 export async function runWorkspaceGet(args, baseUrl) {
@@ -14,7 +14,7 @@ export async function runWorkspaceGet(args, baseUrl) {
   if (!path) return section.create('qdev-workspace', { type: 'markdown', content: '**[Error]** Path required.' })
   const data = await devMcpCall(baseUrl, 'devui-workspace_getWorkspaceItemContent', { path })
   const content = typeof data === 'string' ? data : JSON.stringify(data, null, 2)
-  return section.create('qdev-workspace', { type: 'markdown', content: '```\n' + content + '\n```' })
+  return section.create('qdev-workspace', { type: 'code', content, lang: path.split('.').pop() })
 }
 
 export async function runWorkspaceSet(args, baseUrl) {

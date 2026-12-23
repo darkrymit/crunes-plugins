@@ -18,9 +18,12 @@ import {
 const REGISTRY_LOCATION = '~/.bucket/buckets.json'
 const DEFAULT_ROOT = '~/.bucket'
 
-function row(b) {
-  const title = b.readme && b.readme.title ? `  ${b.readme.title}` : ''
-  return `${b.id}  ${b.labels.join(',') || '-'}  ${b.path}${title}`
+function bucketTable(buckets) {
+  return {
+    type: 'table',
+    columns: ['ID', 'Labels', 'Path', 'Title', 'Summary'],
+    rows: buckets.map(b => [b.id, b.labels.join(','), b.path, b.readme?.title ?? '', b.readme?.summary ?? '']),
+  }
 }
 
 function fmtBytes(n) {
@@ -109,7 +112,7 @@ export async function run(parsed) {
         git: Boolean(parsed.git),
         labels,
       })
-      return [section.create('bucket:new', { type: 'markdown', content: b.path, bucket: b })]
+      return [section.create('bucket:new', { type: 'text', content: b.path, bucket: b })]
     }
 
     if (cmd === 'register') {
@@ -145,18 +148,19 @@ export async function run(parsed) {
       if (parsed.json) {
         return [section.create('bucket:info', { type: 'json', value: b })]
       }
-      const lines = [row(b)]
-      if (b.readme && b.readme.summary) lines.push(`  ${b.readme.summary}`)
+      const pairs = [['id', b.id], ['labels', b.labels.join(',') || '-'], ['path', b.path]]
+      if (b.readme?.title) pairs.push(['title', b.readme.title])
+      if (b.readme?.summary) pairs.push(['summary', b.readme.summary])
       if (b.git) {
-        lines.push(`  git: ${b.git.branch || '-'} · ${b.git.dirty} uncommitted · ${b.git.unpushed} unpushed · ${b.git.remote || 'no remote'}`)
+        pairs.push(['git', `${b.git.branch || '-'} · ${b.git.dirty} uncommitted · ${b.git.unpushed} unpushed · ${b.git.remote || 'no remote'}`])
       }
-      return [section.create('bucket:info', { type: 'markdown', content: lines.join('\n'), bucket: b })]
+      return [section.create('bucket:info', { type: 'kv', pairs, bucket: b })]
     }
 
     if (cmd === 'where') {
       const hits = await resolveBucket(reg, parsed.name, labels)
       if (hits.length === 1) {
-        return [section.create('bucket:where', { type: 'markdown', content: hits[0].path, bucket: hits[0] })]
+        return [section.create('bucket:where', { type: 'text', content: hits[0].path, bucket: hits[0] })]
       }
       if (!hits.length) {
         throw new Error(`no bucket with id or label "${parsed.name}"`)
@@ -171,12 +175,7 @@ export async function run(parsed) {
         return [section.create('bucket:find', { type: 'json', value: hits })]
       }
       if (!hits.length) throw new Error('no matching buckets')
-      const lines = []
-      for (const b of hits) {
-        lines.push(row(b))
-        if (b.readme && b.readme.summary) lines.push(`    ${b.readme.summary}`)
-      }
-      return [section.create('bucket:find', { type: 'markdown', content: lines.join('\n'), buckets: hits })]
+      return [section.create('bucket:find', { ...bucketTable(hits), buckets: hits })]
     }
 
     if (cmd === 'list') {
@@ -184,7 +183,8 @@ export async function run(parsed) {
       if (parsed.json) {
         return [section.create('bucket:list', { type: 'json', value: rows })]
       }
-      return [section.create('bucket:list', { type: 'markdown', content: rows.map(row).join('\n') || 'no buckets', buckets: rows })]
+      if (!rows.length) return [section.create('bucket:list', { type: 'markdown', content: 'no buckets', buckets: rows })]
+      return [section.create('bucket:list', { ...bucketTable(rows), buckets: rows })]
     }
 
     if (cmd === 'label add') {
@@ -202,8 +202,8 @@ export async function run(parsed) {
       if (parsed.json) {
         return [section.create('bucket:label', { type: 'json', value: counts })]
       }
-      const content = counts.map(c => `${c.label}  ${c.count}`).join('\n') || 'no labels'
-      return [section.create('bucket:label', { type: 'markdown', content, counts })]
+      if (!counts.length) return [section.create('bucket:label', { type: 'markdown', content: 'no labels', counts })]
+      return [section.create('bucket:label', { type: 'kv', pairs: counts.map(c => [c.label, c.count]), counts })]
     }
 
     return rune.helpSection()

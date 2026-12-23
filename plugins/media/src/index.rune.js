@@ -215,9 +215,14 @@ export async function run(parsed) {
     const resolved = resolveProfile(parsed.profile, parsed.platform)
     if (resolved.error) throw new Error(resolved.error)
     const stdout = await runYtDlp(['--flat-playlist', '--no-warnings', '-J', resolved.url])
-    const rows = flattenEntries(JSON.parse(stdout))
-    const lines = rows.map(r => `${r.id || '-'}  ${r.duration ?? '-'}s  ${r.title || ''}  ${r.url || ''}`.trim())
-    return [section.create('media:list', { type: 'markdown', content: lines.join('\n') || 'No entries found.', rows })]
+    const entries = flattenEntries(JSON.parse(stdout))
+    if (entries.length === 0) return [section.create('media:list', { type: 'markdown', content: 'No entries found.', entries })]
+    return [section.create('media:list', {
+      type: 'table',
+      columns: ['ID', 'Seconds', 'Title', 'URL'],
+      rows: entries.map(e => [e.id || '', e.duration ?? null, e.title || '', e.url || '']),
+      entries,
+    })]
   }
 
   if (cmd === 'pack') {
@@ -269,7 +274,7 @@ export async function run(parsed) {
       await fs.write(parsed.out, JSON.stringify(transcript, null, 2))
       return [section.create('media:transcribe', { type: 'markdown', content: `Transcript saved to ${parsed.out}`, transcript })]
     }
-    return [section.create('media:transcribe', { type: 'markdown', content: JSON.stringify(transcript, null, 2), transcript })]
+    return [section.create('media:transcribe', { type: 'json', value: transcript })]
   }
 
   if (cmd === 'download' || cmd === 'prep') {

@@ -31,7 +31,7 @@ export async function run(parsed) {
     const outlined = outlineSource(content, '', options)
     return [
       section.create('outline', {
-        type: 'markdown',
+        type: 'code',
         content: outlined,
         files: [{ target: 'stdin', lines: outlined ? outlined.split('\n').length : 0 }],
         warnings: [],
@@ -74,14 +74,13 @@ export async function run(parsed) {
     throw new Error(warnings.join('\n'))
   }
 
-  const content = [...outBlocks, ...warnings.map(w => `! ${w}`)].join('\n\n')
-
-  return [
-    section.create('outline', {
-      type: 'markdown',
-      content,
-      files,
-      warnings,
-    }),
-  ]
+  const out = [section.create('outline', {
+    type: 'code',
+    content: outBlocks.join('\n\n'),
+    ...(files.length === 1 && { lang: files[0].target.split('.').pop() }),
+    files,
+    warnings,
+  })]
+  if (warnings.length > 0) out.push(section.create('outline-warnings', { type: 'list', items: warnings }))
+  return out
 }

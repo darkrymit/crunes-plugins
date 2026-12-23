@@ -17,7 +17,7 @@ export async function runCacheKeys(args, baseUrl) {
   if (!Array.isArray(keys) || keys.length === 0) {
     return section.create('qdev-cache', { type: 'markdown', content: `Cache "${name}" is empty or not found.` })
   }
-  return section.create('qdev-cache', { type: 'markdown', content: `**${keys.length} keys** in \`${name}\`\n\n\`\`\`\n${keys.join('\n')}\n\`\`\`` })
+  return section.create('qdev-cache', { type: 'list', items: keys })
 }
 
 export async function runCacheClear(args, baseUrl) {

@@ -34,8 +34,9 @@ export async function run(parsed) {
 
   return [
     section.create('secret', {
-      type: 'markdown',
+      type: 'code',
       content: masked,
+      lang: target.split('.').pop(),
       file: target,
     }),
   ]
