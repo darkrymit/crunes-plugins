@@ -411,7 +411,7 @@ export async function run(args) {
         }, { title: 'Knowledge bases' })
       }
       /* One section per bundle, which is also how a caller selects a single
-       * knowledge base: kb[-s <id>] list. That is why there is no --kb flag. */
+       * knowledge base: run -s <id> kb list. That is why there is no --kb flag. */
       const out = bundles.map(b => section.create(b.id, {
         type: 'markdown',
         content: renderBundle(b, { brief: !!args.brief }),

@@ -42,10 +42,10 @@ One section per bundle: its id, its directory, its title and summary, and a tree
 Section names are bundle ids, so a single knowledge base is selected with a section filter rather than a flag:
 
 ```bash
-crunes -p run kb[-s core] list
+crunes -p run -s core kb list
 ```
 
-The filter belongs inside the key's brackets, with the command following as a separate argument.
+The filter is a flag of `crunes run`, so it stands before `kb`. An id that no bundle has is an error.
 
 ### `kb read <refs...>`
 
