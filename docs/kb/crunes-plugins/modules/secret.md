@@ -20,4 +20,4 @@ Installed globally with `-g` (`crunes plugin install crunes-plugins@secret -g`),
 
 ## Permissions
 
-Declares `fs.read:.` and `fs.read:**`.
+Declares `fs.read` everywhere, since a global tool is run from one folder on files in another; nothing else.

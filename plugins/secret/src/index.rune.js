@@ -1,6 +1,9 @@
 import { fs, rune, section } from '@utils'
 import { maskConfig, parseWantedKeys } from './mask.js'
 
+// A path through `..` is checked as written and refused even inside the project; its full form is not.
+const plain = p => (p.split(/[\\/]/).includes('..') ? fs.resolve(p) : p)
+
 export function args(b) {
   return b
     .option('-h, --help', 'Show help')
@@ -21,7 +24,7 @@ export async function run(parsed) {
 
   let content
   try {
-    content = await fs.read(target)
+    content = await fs.read(await plain(target))
   } catch (err) {
     if (err && err.code === 'ENOENT') {
       throw new Error(`no such file: ${target}`)

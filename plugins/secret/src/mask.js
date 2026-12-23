@@ -14,6 +14,10 @@ const TOKEN_SHAPE =
 
 const KEY_BLOCK_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY/
 const KEY_BLOCK_END = /-----END [A-Z0-9 ]*PRIVATE KEY/
+// `Bearer x` and `Basic x` under any name; the digit or `=` keeps prose such as `Basic setup` readable.
+const AUTH_SCHEME = /\b(Bearer|Basic)\s+(?=[\w.+/~-]*[\d=])[\w.+/=~-]{6,}/g
+// Commented-out redis directives; other names are too common in prose to act on without a separator.
+const COMMENTED_DIRECTIVE = /^(\s*#\s*(?:requirepass|masterauth)\s+)\S/i
 const COMMENTED_ASSIGNMENT = /^(\s*[#;][#;\s]*(?:export\s+)?)([A-Za-z_][\w.-]*)\s*([=:])(.*)$/
 
 function extname(filename) {
@@ -48,6 +52,9 @@ function maskNamedParts(text) {
   const mask = (whole, before, name, between) => (isSensitive(name) ? `${before}${name}${between}${HIDDEN}` : whole)
   const out = text
     .replace(/()(?<![\w.-])([\w.-]+)(\s*=\s*)(?:"[^"]*"|'[^']*'|[^&;\s"']+)/g, mask)
+    .replace(/()(["']--([\w.-]+)["'])(\s*,\s*)(?:"(?:[^"\\]|\\.)*"|'[^']*')/g, (whole, _b, flag, name, between) =>
+      isSensitive(name) ? `${flag}${between}${HIDDEN}` : whole
+    )
     .replace(/(--)([\w.-]+)(\s+)(?:"[^"]*"|'[^']*'|[^\s"'-][^\s"']*)/g, mask)
   if (!out.includes('{')) return out
   return out.replace(
@@ -60,7 +67,7 @@ function maskNamedParts(text) {
 export function maskText(text) {
   const raw = String(text)
   if (KEY_BLOCK_BEGIN.test(raw)) return HIDDEN
-  return maskNamedParts(maskUrlCredentials(raw)).replace(TOKEN_SHAPE, token => maskValue(token))
+  return maskNamedParts(maskUrlCredentials(raw)).replace(AUTH_SCHEME, `$1 ${HIDDEN}`).replace(TOKEN_SHAPE, token => maskValue(token))
 }
 
 export function maskFor(key, value) {
@@ -68,6 +75,8 @@ export function maskFor(key, value) {
 }
 
 function maskComment(line) {
+  const directive = COMMENTED_DIRECTIVE.exec(line)
+  if (directive) return `${directive[1]}${HIDDEN}`
   const match = COMMENTED_ASSIGNMENT.exec(line)
   if (!match || !isSensitive(match[2])) return maskText(line)
   const [, prefix, key, sep, rawVal] = match
@@ -82,9 +91,12 @@ function maskComment(line) {
   return `${prefix}${key}=${maskFor(key, rawVal)}`
 }
 
+/** `--token` in a list of arguments: the next entry is its value. */
+const isSecretFlag = entry => typeof entry === 'string' && /^--[\w.-]+$/.test(entry) && isSensitive(entry)
+
 export function maskJson(value, key = '', underSecret = false) {
   const hide = underSecret || isSensitive(key)
-  if (Array.isArray(value)) return value.map(v => maskJson(v, key, hide))
+  if (Array.isArray(value)) return value.map((v, i) => maskJson(v, key, hide || isSecretFlag(value[i - 1])))
   if (value && typeof value === 'object') {
     // { name: 'API_KEY', value: '…' }: the sensitive name is itself a value
     const names = Object.entries(value).filter(([k, v]) => /^(name|key)$/i.test(k) && typeof v === 'string')
@@ -131,7 +143,9 @@ export function maskConfig(content, filename, wanted = null) {
     return JSON.stringify(filtered, null, 2)
   }
 
-  return maskLines(content.split(/\r?\n/), /^\.ya?ml$/.test(extname(filename)), wanted)
+  // `curl -u user:password`, before a line is split at its first `:`
+  const text = content.replace(/(\s-u\s+|\s--user[ =])([^\s:]+):[^\s"']+/g, (_m, flag, user) => `${flag}${user}:${HIDDEN}`)
+  return maskLines(text.split(/\r?\n/), /^\.ya?ml$/.test(extname(filename)), wanted)
 }
 
 const endsInBackslash = line => /(?:^|[^\\])(?:\\\\)*\\$/.test(line)
@@ -152,13 +166,36 @@ function openedQuote(value, rest) {
   return rest.some(line => closes(line, quote)) ? quote : ''
 }
 
+/** `ENV DB_PASSWORD x`, `login ada password x`: names told from values by a space only. */
+function maskSpaced(line) {
+  let hideNext = false
+  return line.replace(/"[^"]*"|'[^']*'|[^\s"']+/g, word => {
+    if (hideNext && /[\w]/.test(word)) {
+      hideNext = false
+      return HIDDEN
+    }
+    hideNext = /^[\w.-]+$/.test(word) && isSensitive(word)
+    // redis: `user alice on >password`
+    return /^\s*user\s/.test(line) && word.startsWith('>') ? `>${HIDDEN}` : word
+  })
+}
+
+/** How many more brackets a line opens than it closes, outside quotes. */
+function bracketBalance(text) {
+  const bare = text.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '')
+  return (bare.match(/[{[]/g) ?? []).length - (bare.match(/[}\]]/g) ?? []).length
+}
+
 function maskLines(source, isYaml, wanted) {
   const lines = []
+  const isKubernetesSecret = isYaml && source.some(line => /^kind:\s*["']?Secret\b/.test(line))
   let inKeyBlock = false
   // What still belongs to the sensitive value above: a quoted text, a `\` continuation, or a YAML block.
   let openQuote = ''
   let continued = false
   let block = null // { indent, items }: deeper lines belong to it, and with `items` also `-` lines level with it
+  let brackets = 0 // open brackets of a value such as `secrets = {`, which runs until they close
+  let secretItem = false // YAML: the list entry above was a flag such as `--token`
   let secretName = false // YAML: the last `name:` was sensitive, so its `value:` is too
   let isWanted = !wanted
 
@@ -174,8 +211,9 @@ function maskLines(source, isYaml, wanted) {
     if (block && trimmed && indent <= block.indent && !(block.items && indent === block.indent && /^-(\s|$)/.test(trimmed))) {
       block = null
     }
-    if (openQuote || continued || (block && trimmed)) {
-      if (openQuote) openQuote = closes(line, openQuote) ? '' : openQuote
+    if (openQuote || continued || brackets > 0 || (block && trimmed)) {
+      if (brackets > 0) brackets += bracketBalance(line)
+      else if (openQuote) openQuote = closes(line, openQuote) ? '' : openQuote
       else if (continued) continued = endsInBackslash(line)
       if (isWanted) lines.push(`${line.slice(0, indent)}${HIDDEN}`)
       continue
@@ -185,6 +223,14 @@ function maskLines(source, isYaml, wanted) {
 
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';') || trimmed.startsWith('[')) {
       if (!wanted) lines.push(maskComment(line))
+      continue
+    }
+
+    const item = isYaml ? /^(-\s+)["']?(--[\w.-]+)?/.exec(trimmed) : null
+    const isFlagValue = Boolean(item) && secretItem
+    secretItem = Boolean(item?.[2]) && isSecretFlag(trimmed.slice(item[1].length).replace(/["']/g, ''))
+    if (isFlagValue) {
+      if (!wanted) lines.push(`${line.slice(0, indent)}${item[1]}${HIDDEN}`)
       continue
     }
 
@@ -201,20 +247,21 @@ function maskLines(source, isYaml, wanted) {
     }
 
     if (!match) {
-      if (!wanted) lines.push(maskText(line))
+      if (!wanted) lines.push(maskText(maskSpaced(line)))
       continue
     }
 
     const value = match[2].trim()
     const name = key.replace(/^(?:-\s+)+/, '')
-    let sensitive = isSensitive(name)
+    let sensitive = isSensitive(name) || (isKubernetesSecret && indent === 0 && /^(data|stringData)$/.test(name))
     if (isYaml) {
       if (/^name$/i.test(name)) secretName = isSensitive(value)
       else if (key.startsWith('-')) secretName = false
       else if (/^value$/i.test(name) && secretName) sensitive = true
     }
     if (sensitive && !inKeyBlock) {
-      openQuote = openedQuote(value, source.slice(i + 1))
+      brackets = Math.max(0, bracketBalance(value))
+      openQuote = brackets ? '' : openedQuote(value, source.slice(i + 1))
       continued = !openQuote && endsInBackslash(line)
       if (isYaml && /^(?:[|>][-+\d]*\s*(?:#.*)?)?$/.test(value)) block = { indent, items: !value }
     }
