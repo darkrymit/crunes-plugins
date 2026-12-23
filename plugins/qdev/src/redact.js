@@ -31,7 +31,7 @@
 // this stays readable and easy to extend -- prefer adding a line over growing a dense regex.
 // `[-_.]?` lets a word-break be a dash, underscore, dot or nothing (api-key / api_key / apikey).
 const SECRET_KEY_PATTERNS = [
-  'password', 'passwd', 'pwd',
+  'password', 'passwd', 'pwd', 'passphrase',
   'secret',
   'credential',
   'webhook',
@@ -59,8 +59,11 @@ const SECRET_VALUE_PREFIXES = [
 ]
 const hasSecretPrefix = s => SECRET_VALUE_PREFIXES.some(p => s.startsWith(p))
 
-// Credentials embedded in a URL: scheme://user:pass@host (covers jdbc / amqp / redis / ... URLs).
-const URL_CRED_RE = /:\/\/[^/\s:@]+:[^/\s:@]+@/
+// Credentials embedded in a URL: scheme://user:pass@host (covers jdbc / amqp / redis / ... URLs), with the user
+// optional as in redis://:pass@host, or a token alone before the @ of an http URL.
+const URL_CRED_RE = /:\/\/[^/\s:@]*:[^/\s@]+@|https?:\/\/[^/\s:@?#]+@/i
+// A password among the parameters of a URL or connection string: ?password=x, ;Pwd=x
+const PARAM_CRED_RE = /(?:^|[?&;\s])[\w.-]*(?:password|passwd|pwd|secret)\s*=\s*[^&;\s]/i
 // Opaque token: long, NO dots (dots => FQCN / dotted config id, not a secret), high entropy.
 const OPAQUE_RE = /^[A-Za-z0-9+/=_~-]{24,}$/
 
@@ -82,7 +85,7 @@ function isNumericOrBool(v) {
 function looksLikeSecretValue(v) {
   const s = String(v)
   if (hasSecretPrefix(s)) return true
-  if (URL_CRED_RE.test(s)) return true
+  if (URL_CRED_RE.test(s) || PARAM_CRED_RE.test(s)) return true
   // long, opaque and high-entropy -> almost certainly a key/token/hash rather than prose
   if (OPAQUE_RE.test(s) && shannonEntropy(s) >= 4.0) return true
   return false
