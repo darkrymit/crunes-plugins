@@ -135,13 +135,20 @@ export function validateSources(data, file) {
 const isRemoteUrl = loc => /^[a-z][a-z0-9+.-]*:\/\//i.test(loc) || /^[\w.-]+@[\w.-]+:/.test(loc)
 const shortSha = sha => String(sha).slice(0, 7)
 
+// A file that is not text reads with its bytes replaced, so two versions can look alike: those are hashed by
+// their bytes. Text keeps being hashed as text, which keeps the hashes already recorded valid.
+async function readForHash(file) {
+  const text = await fs.read(file)
+  return text.includes('\uFFFD') ? crypt.hashAsHex('sha256', await fs.readBytes(file)) : text
+}
+
 async function sha256Target(target) {
   const st = await fs.stat(target)
-  if (st.isFile) return crypt.hashAsHex('sha256', await fs.read(target))
+  if (st.isFile) return crypt.hashAsHex('sha256', await readForHash(target))
   const files = (await fs.glob('**/*', { cwd: target })).sort()
   const parts = []
   for (const rel of files) {
-    const content = await fs.read(`${target.replace(/[/\\]+$/, '')}/${rel}`)
+    const content = await readForHash(`${target.replace(/[/\\]+$/, '')}/${rel}`)
     parts.push(`${rel}\0${content}`)
   }
   return crypt.hashAsHex('sha256', parts.join(''))

@@ -31,6 +31,35 @@ describe('source.js (unit with @utils shim)', () => {
     assert.equal(tiktokPostDate(ts.toString()), '2026-11-01')
   })
 
+  it('sees a change in a binary file, alone and in a folder', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-source-binary-'))
+    const env = setupCrunesTest({ cwd: tmp })
+    try {
+      const sourcesFile = path.join(tmp, 'sources.json')
+      const image = path.join(tmp, 'art', 'a.png')
+      fs.mkdirSync(path.dirname(image))
+      // Neither byte is valid UTF-8, so read as text both files are the same.
+      fs.writeFileSync(image, Buffer.from([0x89, 0xff]))
+      fs.writeFileSync(
+        sourcesFile,
+        JSON.stringify({
+          sources: [
+            { id: 'image', type: 'file', location: 'art/a.png' },
+            { id: 'folder', type: 'file', location: 'art' },
+          ],
+        }),
+        'utf8'
+      )
+      await recordSources(sourcesFile)
+      assert.deepEqual((await checkSources(sourcesFile)).map(r => r.status), ['same', 'same'])
+      fs.writeFileSync(image, Buffer.from([0x89, 0xfe]))
+      assert.deepEqual((await checkSources(sourcesFile)).map(r => r.status), ['moved', 'moved'])
+    } finally {
+      await env.cleanup()
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
   it('records and checks local file and site sources', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-source-unit-'))
     const env = setupCrunesTest({ cwd: tmp })
