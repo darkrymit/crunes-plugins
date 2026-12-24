@@ -679,7 +679,7 @@ export function createSessionReader({ fs, sqlite } = {}) {
   // 7 is primary workspace URI (or "outside-of-project").
   function readAgyTrajectoryMeta(data) {
     const fields = readProtoFields(data);
-    const decodeText = bytes => (isBytes(bytes) ? Buffer.from(bytes).toString('utf8') : null);
+    const decodeText = bytes => (isBytes(bytes) ? new TextDecoder().decode(bytes) : null);
     let cwd = null;
     let branch = null;
     const ws = protoLast(fields, 1);
