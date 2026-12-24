@@ -153,7 +153,7 @@ export function args(b) {
 }
 
 export async function run(parsed) {
-  const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help ? rune.helpSection(parsed.$command) : null)
+  const stop = rune.guard(parsed)
   if (stop) return stop
   const tool = parsed.tool ?? parsed._?.[0] ?? null
   if (tool && !TOOLS[tool]) throw new Error(`unknown tool "${tool}". Use codex, claude or agy`)

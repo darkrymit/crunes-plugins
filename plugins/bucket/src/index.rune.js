@@ -97,7 +97,7 @@ export function args(b) {
 }
 
 export async function run(parsed) {
-  const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help || !parsed.$command ? rune.helpSection(parsed.$command) : null)
+  const stop = rune.guard(parsed)
   if (stop) return stop
   const cmd = parsed.$command
 
@@ -128,7 +128,7 @@ export async function run(parsed) {
     if (cmd === 'delete') {
       const plan = await deleteBucketPlan(reg, parsed.id)
       const size = `${plan.files} files, ${plan.capped ? 'over ' : ''}${fmtBytes(plan.bytes)}`
-      if (parsed['dry-run'] || parsed.dryRun) {
+      if (parsed.dryRun) {
         return [section.create('bucket:delete', { type: 'markdown', content: `would delete ${plan.bucket.path} (${size})` })]
       }
       if (!parsed.yes) {

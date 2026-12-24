@@ -219,74 +219,11 @@ export function args(b) {
   return b
 }
 
-function buildKnownCommands(enable) {
-  const known = []
-  if (enable.has('logs'))               known.push('logs')
-  if (enable.has('health'))             known.push('health')
-  if (enable.has('log-level'))          known.push('log-level')
-  if (enable.has('config.list'))        known.push('config list')
-  if (enable.has('config.get'))         known.push('config get')
-  if (enable.has('config.set'))         known.push('config set')
-  if (enable.has('config.properties'))  known.push('config properties')
-  if (enable.has('flyway.status'))      known.push('flyway status')
-  if (enable.has('flyway.migrate'))     known.push('flyway migrate')
-  if (enable.has('cache.list'))         known.push('cache list')
-  if (enable.has('cache.keys'))         known.push('cache keys')
-  if (enable.has('cache.clear'))        known.push('cache clear')
-  if (enable.has('scheduler.list'))     known.push('scheduler list')
-  if (enable.has('scheduler.run'))      known.push('scheduler run')
-  if (enable.has('scheduler.pause'))    known.push('scheduler pause')
-  if (enable.has('scheduler.resume'))   known.push('scheduler resume')
-  if (enable.has('scheduler.pause-all'))  known.push('scheduler pause-all')
-  if (enable.has('scheduler.resume-all')) known.push('scheduler resume-all')
-  if (enable.has('endpoints'))          known.push('endpoints')
-  if (enable.has('openapi'))            known.push('openapi schema')
-  if (enable.has('dev-services'))       known.push('dev-services')
-  if (enable.has('graphql.schema'))     known.push('graphql schema')
-  if (enable.has('graphql.query'))      known.push('graphql query')
-  if (enable.has('db.sources'))         known.push('db sources')
-  if (enable.has('db.tables'))          known.push('db tables')
-  if (enable.has('db.sql'))             known.push('db sql')
-  if (enable.has('workspace.list'))     known.push('workspace list')
-  if (enable.has('workspace.get'))      known.push('workspace get')
-  if (enable.has('workspace.set'))      known.push('workspace set')
-  if (enable.has('server.start'))       known.push('server start')
-  if (enable.has('server.stop'))        known.push('server stop')
-  if (enable.has('server.restart'))     known.push('server restart')
-  if (enable.has('server.status'))      known.push('server status')
-  if (enable.has('server.reload'))      known.push('server reload')
-  return known
-}
-
-function fuzzyMatch(input, enable) {
-  const known = buildKnownCommands(enable)
-  const cmd = input.toLowerCase()
-  const cmdTokens = cmd.split(/\s+/).filter(w => w.length > 2)
-  const suggestions = known.filter(k => {
-    if (k === cmd) return true
-    const kTokens = k.split(/\s+/)
-    return cmdTokens.some(w => kTokens.some(kt => kt === w || kt.startsWith(w)))
-  })
-  const hint = suggestions.length > 0
-    ? `\n\nDid you mean?\n${suggestions.map(s => `  qdev ${s}`).join('\n')}\n\nRun \`qdev --help\` to see all commands.`
-    : `\n\nRun \`qdev --help\` to see all commands.`
-  return section.create('qdev-error', { type: 'markdown', content: `**[Unknown command]** \`${input}\`${hint}` })
-}
-
 export async function run(args) {
-  const enable = resolveEnabledKeys(vars.read('qdev.enable', []))
-
-  /* An unmatched command is reported before --help is honoured: --help cannot
-   * sensibly answer a question about a command that does not exist, and the
-   * fuzzy suggestion is the more useful reply. */
-  if (!args.$command && args.$rest.length > 0) {
-    return fuzzyMatch(args.$rest.join(' '), enable)
-  }
-
   /* Help is scoped to the matched command, so `qdev config --help` renders
    * config's four subcommands rather than all thirty-four. Bare `qdev` prints
    * the index, as every other rune does. */
-  const stop = typeof rune.guard === 'function' ? rune.guard(args, { unknownCommand: false }) : (args.help || !args.$command ? rune.helpSection(args.$command) : null)
+  const stop = rune.guard(args)
   if (stop) return stop
 
   const baseUrl = resolveBaseUrl()
@@ -328,7 +265,7 @@ export async function run(args) {
       case 'server status':       return runServerStatus(baseUrl)
       case 'server reload':       return runServerReload(baseUrl)
       default:
-        return section.create('qdev-error', { type: 'markdown', content: `**[Error]** Unknown command: "${args.$command}". Run \`qdev --help\` to see all commands.` })
+        return section.create('qdev-error', { type: 'markdown', content: `**[Error]** Unknown command: "${args.$command || args.$rest.join(' ')}". Run \`qdev --help\` to see all commands.` })
     }
   } catch (err) {
     return section.create('qdev-error', { type: 'markdown', content: `**[Error]** ${err.message}` })

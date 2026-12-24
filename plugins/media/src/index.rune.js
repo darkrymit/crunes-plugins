@@ -214,7 +214,7 @@ export function args(b) {
 }
 
 export async function run(parsed) {
-  const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help || !parsed.$command ? rune.helpSection(parsed.$command) : null)
+  const stop = rune.guard(parsed)
   if (stop) return stop
   const cmd = parsed.$command
   parsed = { ...parsed }
@@ -293,7 +293,7 @@ export async function run(parsed) {
   if (cmd === 'download' || cmd === 'prep') {
     if (!parsed.out) throw new Error('-o, --out <dir> is required')
     const isUrl = /^https?:\/\//i.test(parsed.source)
-    if (parsed['dry-run'] || parsed.dryRun) {
+    if (parsed.dryRun) {
       const lines = [
         `Media ${cmd} (dry-run): ${parsed.source}`,
         `  Target directory: ${parsed.out}`,
@@ -452,7 +452,7 @@ export async function run(parsed) {
       }
 
       let ocrByFile = new Map()
-      if (!(parsed['skip-ocr'] || parsed.skipOcr)) {
+      if (!parsed.skipOcr) {
         const ocrOut = await ocrSlides(framesDir)
         for (const item of ocrOut.slides || []) {
           ocrByFile.set(item.file, item.text || '')
@@ -498,11 +498,11 @@ export async function run(parsed) {
     const times = isVideo
       ? pickFrameTimes(transcript.segments || [], durationS, {
           fillerInterval: parseFloat(parsed.filler) || 5.0,
-          maxFrames: parseInt(parsed['max-frames'] ?? parsed.maxFrames, 10) || 60,
+          maxFrames: parseInt(parsed.maxFrames, 10) || 60,
         })
       : []
 
-    if (isVideo && !(parsed['skip-frames'] || parsed.skipFrames)) {
+    if (isVideo && !parsed.skipFrames) {
       for (const t of times) {
         await extractSingleFrame(mediaTarget, parsed.out, t.at)
       }

@@ -159,7 +159,7 @@ async function resolveGeminiId(id, opts = {}) {
 }
 
 export async function run(parsed) {
-  const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help || !parsed.$command ? rune.helpSection(parsed.$command) : null)
+  const stop = rune.guard(parsed)
   if (stop) return stop
   const cmd = parsed.$command
   const claudeDirs = await findClaudeDirs(parsed.home)

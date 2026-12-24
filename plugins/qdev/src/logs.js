@@ -86,7 +86,7 @@ export async function runLogs(args, baseUrl) {
   if (args.exclude) activeFilters.push(`exclude="${args.exclude}"`)
   if (args.since) activeFilters.push(`since=${args.since}`)
   if (truncated) activeFilters.push(`size=${max} (${isHead ? 'first' : 'last'} ${max} shown)`)
-  if (args['no-stacktrace']) activeFilters.push('stacktraces=hidden')
+  if (args.stacktrace === false) activeFilters.push('stacktraces=hidden')
 
   const countLine = activeFilters.length > 0
     ? `**${out.length} entries** (filtered from ${allEntries.length} total)`
@@ -101,8 +101,7 @@ export async function runLogs(args, baseUrl) {
     return section.create('qdev-logs', { type: 'markdown', content: summary + '\n\nNo entries matched filters.' })
   }
 
-  const noStacktrace = args['no-stacktrace'] != null
-  const formatFn = noStacktrace
+  const formatFn = args.stacktrace === false
     ? e => { const ts = formatTimestamp(e.timestamp); const level = normalizeLevel(e.level).padStart(5); const logger = (e.loggerNameShort ?? e.loggerName ?? '').slice(0, 20).padEnd(20); return `${ts} ${level}  ${logger}  ${e.formattedMessage ?? ''}` }
     : formatEntry
 

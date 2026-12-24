@@ -21,10 +21,10 @@ export function args(b) {
 }
 
 export async function run(parsed) {
-  const stop = typeof rune.guard === 'function' ? rune.guard(parsed) : (parsed.help ? rune.helpSection(parsed.$command) : null)
+  const stop = rune.guard(parsed)
   if (stop) return stop
   const only = parsed.only || null
-  const skipTests = Boolean(parsed['skip-tests'])
+  const skipTests = Boolean(parsed.skipTests)
 
   const errors = []
   const lines = []
