@@ -1,0 +1,17 @@
+{
+  "format": "1",
+  "runes": {},
+  "dependencies": {
+    "mysql2": "3.27.0",
+    "pg": "8.21.0"
+  },
+  "extension": {
+    "name": "db",
+    "description": "PostgreSQL and MySQL databases",
+    "host": "extension/host.js",
+    "sandbox": "extension/sandbox.js",
+    "functions": {
+      "connect": "connect(address): Promise<client> — open a database, such as \"postgres://user:password@localhost:5432/shop\" or \"mysql://…\"\n    client.query(sql, params?): Promise<object[]> — all rows; placeholders are $1, $2 in PostgreSQL and ? in MySQL\n    client.get(sql, params?): Promise<object | null> — the first row\n    client.exec(sql, params?): Promise<{ changes }> — change data; how many rows were affected\n    client.transaction(async client => …): Promise — commits what the function did, or rolls it back when it throws\n    client.close(): Promise — also done by itself when the rune ends\n\n  Permission: db.connect:<protocol>:<host>:<port>/<database>, such as \"db.connect:postgres:localhost:5432/shop\". * matches anything."
+    }
+  }
+}

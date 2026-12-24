@@ -44,6 +44,7 @@ crunes plugin install crunes-plugins@kb
 | Plugin | What it does |
 |---|---|
 | [`kb`](plugins/kb) | Queries knowledge bundles: what exists, what is in them, and their text. Reads `docs/kb` out of the box; other layouts are configured through `vars.roots`. |
+| [`db`](plugins/db) | PostgreSQL and MySQL for your own runes: adds `db` to `@utils`. Needs `crunes plugin trust db`. |
 | [`qdev`](plugins/qdev) | Quarkus Dev UI CLI — logs, health, config, flyway, cache, scheduler, endpoints, graphql, openapi, dev-services and datasources. Read-only by default; mutating commands are opted into through `qdev.enable`. |
 
 Each plugin's README documents its commands, vars, and the exact grants it needs.

@@ -7,6 +7,16 @@
   },
   "plugins": [
     {
+      "name": "db",
+      "description": "PostgreSQL and MySQL for runes: import { db } from '@utils'",
+      "version": "1.0.0",
+      "author": {
+        "name": "darkrymit"
+      },
+      "source": "./plugins/db",
+      "category": "project"
+    },
+    {
       "name": "kb",
       "description": "Query knowledge bundles: what exists, what is in them, and their text",
       "version": "1.0.0",
