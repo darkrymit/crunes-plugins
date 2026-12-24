@@ -12,7 +12,7 @@ Converts raw Claude Code (`~/.claude/projects/`) and Antigravity desktop, CLI an
 
 ## Usage
 
-Installed globally with `-g` (`crunes plugin install crunes-plugins@session -g`), so it runs in any directory.
+Installed globally with `-g` (`crunes plugin install crunes@session -g`), so it runs in any directory.
 
 - `crunes -p run session list [--all] [--harness claude|agy]` — discover matching sessions
 - `crunes -p run session digest [id] [--format compact|standard|extended|full] [--tail N]` — render a session spine

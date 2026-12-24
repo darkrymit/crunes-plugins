@@ -1,0 +1,24 @@
+{
+  "format": "1",
+  "kind": "plugin",
+  "runes": {
+    "worker": {
+      "name": "Worker",
+      "description": "Run cheap helper workers on a local model: one folder per worker, ~/.worker/workers/<name>/worker.mjs",
+      "run": {
+        "command": "src/index.rune.js",
+        "permissions": {
+          "allow": [
+            "fs.read:~/.worker/workers",
+            "fs.read:~/.worker/workers/**",
+            "fs.write:~/.worker/workers",
+            "fs.write:~/.worker/workers/**",
+            "fs.glob:~/.worker/workers::*/worker.mjs",
+            "shell.run:node */src/runner.mjs"
+          ],
+          "deny": []
+        }
+      }
+    }
+  }
+}

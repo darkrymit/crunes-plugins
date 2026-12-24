@@ -12,7 +12,7 @@ Tracks external dependencies (`tiktok-channel`, `youtube-channel`, `git-repo`, `
 
 ## Usage
 
-Installed globally with `-g` (`crunes plugin install crunes-plugins@source -g`).
+Installed globally with `-g` (`crunes plugin install crunes@source -g`).
 
 - `crunes -p run source check <file> [--id <id>] [--json]` — compare each source against its recorded state
 - `crunes -p run source record <file> [--id <id>] [--json]` — update each source's recorded version to now

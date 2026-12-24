@@ -1,0 +1,18 @@
+{
+  "format": "1",
+  "runes": {
+    "check": {
+      "name": "Db Library Check",
+      "description": "Run the unit tests of the db library",
+      "run": {
+        "command": ".crunes/runes/check/src/index.rune.js",
+        "permissions": {
+          "allow": [
+            "shell.run:node --test test/db.test.js"
+          ],
+          "deny": []
+        }
+      }
+    }
+  }
+}

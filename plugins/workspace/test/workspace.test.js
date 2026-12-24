@@ -103,7 +103,7 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       execFileSync('git', ['commit', '-m', 'init'], { cwd: repo })
 
       runCrunes(repo, ['-p', '-y', 'marketplace', 'add', marketplaceRoot], env)
-      runCrunes(repo, ['-p', '-y', 'plugin', 'install', 'crunes-plugins@workspace'], env)
+      runCrunes(repo, ['-p', '-y', 'plugin', 'install', 'crunes@workspace'], env)
 
       fs.writeFileSync(path.join(repo, '.env'), 'PORT=3000\n')
 
@@ -170,7 +170,7 @@ describe('workspace rune (E2E with workspace-setup hook)', () => {
       git('init', '-q', '-b', 'main')
       git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init')
       runCrunes(repo, ['-p', '-y', 'marketplace', 'add', marketplaceRoot], env)
-      runCrunes(repo, ['-p', '-y', 'plugin', 'install', '-g', 'crunes-plugins@workspace'], env)
+      runCrunes(repo, ['-p', '-y', 'plugin', 'install', '-g', 'crunes@workspace'], env)
 
       assert.throws(() => ws(sub, 'new', 'task'), /repository root/)
       assert.equal(fs.existsSync(path.join(sub, 'toolkit')), false)

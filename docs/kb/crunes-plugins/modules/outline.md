@@ -12,7 +12,7 @@ Collapses function and method bodies (`{ /* ... */ }` for brace languages, `...`
 
 ## Usage
 
-Installed globally with `-g` (`crunes plugin install crunes-plugins@outline -g`), so it runs in any directory.
+Installed globally with `-g` (`crunes plugin install crunes@outline -g`), so it runs in any directory.
 
 - `crunes -p run outline show <files...>` — outline one or more source files
 - `crunes -p run outline show <folder>` — outline every supported code file under it, headed by path, without `node_modules` and `.git`; no size limit, so aim it at one module

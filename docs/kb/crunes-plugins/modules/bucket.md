@@ -12,7 +12,7 @@ Indexes folders anywhere on disk in `~/.bucket/buckets.json` (with `~/.bucket` a
 
 ## Usage
 
-Installed globally with `-g` (`crunes plugin install crunes-plugins@bucket -g`).
+Installed globally with `-g` (`crunes plugin install crunes@bucket -g`).
 
 - `crunes -p run bucket new <id> [--in <dir>] [--git] [-l <label>]` — create and register a bucket
 - `crunes -p run bucket register <dir> [--id <id>] [-l <label>]` — index an existing folder

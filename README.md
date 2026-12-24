@@ -1,25 +1,31 @@
-# Crunes Plugins
+# Crunes Marketplace
 
-The official first-party plugin marketplace for Crunes.
+The official marketplace for Crunes: plugins, which give you runes, and libraries, which your runes import.
 
 ## Installation
 
 Add this entire repository as a marketplace:
 
 ```bash
-crunes marketplace add darkrymit/crunes-plugins
+crunes marketplace add darkrymit/crunes-marketplace
 ```
 
 Install **global tools** once (available in every directory):
 
 ```bash
-crunes plugin install crunes-plugins@token -g
+crunes plugin install crunes@token -g
 ```
 
 Install **project plugins** inside a specific repository:
 
 ```bash
-crunes plugin install crunes-plugins@kb
+crunes plugin install crunes@kb
+```
+
+Install **libraries** for the runes you write:
+
+```bash
+crunes library install crunes@db
 ```
 
 ## Global Tools (`-g`)
@@ -44,10 +50,15 @@ crunes plugin install crunes-plugins@kb
 | Plugin | What it does |
 |---|---|
 | [`kb`](plugins/kb) | Queries knowledge bundles: what exists, what is in them, and their text. Reads `docs/kb` out of the box; other layouts are configured through `vars.roots`. |
-| [`db`](plugins/db) | PostgreSQL and MySQL for your own runes: adds `db` to `@utils`. Needs `crunes plugin trust db`. |
 | [`qdev`](plugins/qdev) | Quarkus Dev UI CLI — logs, health, config, flyway, cache, scheduler, endpoints, graphql, openapi, dev-services and datasources. Read-only by default; mutating commands are opted into through `qdev.enable`. |
 
-Each plugin's README documents its commands, vars, and the exact grants it needs.
+## Libraries
+
+| Library | What it does |
+|---|---|
+| [`db`](libraries/db) | PostgreSQL and MySQL: `import { db } from '@lib/db'`. Can open a database for reading only. |
+
+Each README documents its commands, vars, and the exact grants it needs.
 
 ## License
 

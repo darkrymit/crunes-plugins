@@ -12,7 +12,7 @@ Reads configuration and `.env` files while masking sensitive keys and embedded `
 
 ## Usage
 
-Installed globally with `-g` (`crunes plugin install crunes-plugins@secret -g`), so it runs in any directory.
+Installed globally with `-g` (`crunes plugin install crunes@secret -g`), so it runs in any directory.
 
 - `crunes -p run secret read <file>` — print the file with secret values and URL credentials masked
 - `-k, --key <name>` — output only the named key

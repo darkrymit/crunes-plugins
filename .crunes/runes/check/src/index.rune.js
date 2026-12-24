@@ -15,7 +15,7 @@ function joinRel(base, rel) {
 export function args(b) {
   return b
     .option('-h, --help', 'Show help')
-    .option('--only <plugin>', 'Check only the named plugin')
+    .option('--only <name>', 'Check only the named plugin or library')
     .option('--skip-tests', 'Validate manifests and syntax without running *.test.js', false)
     .option('--e2e', 'Also run the end-to-end tests of plugins that have an e2e/ folder', false)
 }
@@ -29,7 +29,7 @@ export async function run(parsed) {
   const errors = []
   const lines = []
 
-  const marketplacePath = '.crunes-plugin/marketplace.json'
+  const marketplacePath = 'marketplace.json'
   if (!(await fs.exists(marketplacePath))) {
     throw new Error(`Missing marketplace registry at ${marketplacePath}`)
   }
@@ -45,27 +45,29 @@ export async function run(parsed) {
     errors.push(`marketplace.json: expected format "1", got "${marketplace.format}"`)
   }
   if (!marketplace.name) errors.push('marketplace.json: missing "name"')
-  if (!Array.isArray(marketplace.plugins)) {
-    throw new Error('marketplace.json: "plugins" must be an array')
+  for (const list of ['plugins', 'libraries']) {
+    if (!Array.isArray(marketplace[list])) throw new Error(`marketplace.json: "${list}" must be an array`)
   }
 
-  lines.push(`Marketplace "${marketplace.name}" (format ${marketplace.format}, ${marketplace.plugins.length} plugins registered)`)
+  lines.push(`Marketplace "${marketplace.name}" (format ${marketplace.format}, ${marketplace.plugins.length} plugins and ${marketplace.libraries.length} libraries registered)`)
 
-  const entries = only
-    ? marketplace.plugins.filter(p => p.name === only)
-    : marketplace.plugins
+  const all = [
+    ...marketplace.plugins.map(entry => ({ ...entry, kind: 'plugin' })),
+    ...marketplace.libraries.map(entry => ({ ...entry, kind: 'library' })),
+  ]
+  const entries = only ? all.filter(p => p.name === only) : all
 
   if (only && entries.length === 0) {
-    throw new Error(`Plugin "${only}" not found in ${marketplacePath}`)
+    throw new Error(`"${only}" not found in ${marketplacePath}`)
   }
 
   for (const entry of entries) {
-    const atPlugin = `marketplace.json plugin "${entry.name ?? 'unknown'}"`
+    const atPlugin = `marketplace.json ${entry.kind} "${entry.name ?? 'unknown'}"`
     if (!entry.name) { errors.push(`${atPlugin}: missing "name"`); continue }
     if (!entry.version) { errors.push(`${atPlugin}: missing "version"`); continue }
     if (!entry.source) { errors.push(`${atPlugin}: missing "source"`); continue }
 
-    const manifestPath = joinRel(entry.source, '.crunes-plugin/plugin.json')
+    const manifestPath = joinRel(entry.source, 'crunes.json')
     if (!(await fs.exists(manifestPath))) {
       errors.push(`${atPlugin}: missing manifest at ${manifestPath}`)
       continue
@@ -80,10 +82,27 @@ export async function run(parsed) {
     }
 
     if (manifest.format !== '1') {
-      errors.push(`${atPlugin} plugin.json: expected format "1", got "${manifest.format}"`)
+      errors.push(`${atPlugin} crunes.json: expected format "1", got "${manifest.format}"`)
+    }
+    if (manifest.kind !== entry.kind) {
+      errors.push(`${atPlugin} crunes.json: expected kind "${entry.kind}", got "${manifest.kind}"`)
+      continue
+    }
+    if (entry.kind === 'library') {
+      for (const field of ['main', 'native', 'types']) {
+        if (manifest[field] === undefined && field !== 'main') continue
+        const file = joinRel(entry.source, String(manifest[field]))
+        if (!(await fs.exists(file))) errors.push(`${atPlugin} crunes.json: ${field} names a file that does not exist: ${file}`)
+        else if (field !== 'types') {
+          const res = await shell.exec(`node --check "${file}"`, { throw: false })
+          if (res.exitCode !== 0) errors.push(`${atPlugin}: syntax check failed for ${file}:\n${res.stderr}`)
+        }
+      }
+      lines.push(`✓ ${entry.name} v${entry.version} (library)`)
+      continue
     }
     if (!manifest.runes || typeof manifest.runes !== 'object' || Array.isArray(manifest.runes)) {
-      errors.push(`${atPlugin} plugin.json: "runes" must be an object`)
+      errors.push(`${atPlugin} crunes.json: "runes" must be an object`)
       continue
     }
 

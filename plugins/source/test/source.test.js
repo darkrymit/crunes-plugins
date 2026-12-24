@@ -115,7 +115,7 @@ describe('source.rune.js (E2E isolate)', () => {
             source: {
               run: {
                 command: '.crunes/runes/source/index.rune.js',
-                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.source.run.permissions,
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8')).runes.source.run.permissions,
               },
             },
           },
@@ -228,7 +228,7 @@ describe('source.rune.js (E2E isolate)', () => {
             source: {
               run: {
                 command: '.crunes/runes/source/index.rune.js',
-                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.source.run.permissions,
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8')).runes.source.run.permissions,
               },
             },
           },

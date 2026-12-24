@@ -20,7 +20,7 @@ function runCrunes(cwd, args) {
 
 describe('kb.rune.js (E2E isolate)', () => {
   it('reads every configured root with the grants the manifest ships', () => {
-    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../.crunes-plugin/plugin.json'), 'utf8'))
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../crunes.json'), 'utf8'))
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-kb-roots-'))
     try {
       fs.cpSync(srcDir, path.join(tmp, '.crunes', 'runes', 'kb'), { recursive: true })

@@ -12,7 +12,7 @@ Prepares video URLs or local files into keyframe timelines (`timeline.md` + `fra
 
 ## Usage
 
-Installed globally with `-g` (`crunes plugin install crunes-plugins@media -g`).
+Installed globally with `-g` (`crunes plugin install crunes@media -g`).
 
 - `crunes -p run media list <profile> [--platform tiktok|youtube]` — list creator videos without downloading
 - `crunes -p run media download <source> -o <dir> [--subtitles] [--dry-run]` — download video and metadata

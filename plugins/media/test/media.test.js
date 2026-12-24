@@ -180,7 +180,7 @@ describe('media.rune.js (E2E isolate)', () => {
             media: {
               run: {
                 command: '.crunes/runes/media/index.rune.js',
-                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.media.run.permissions,
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8')).runes.media.run.permissions,
               },
             },
           },
@@ -223,7 +223,7 @@ describe('media.rune.js (E2E isolate)', () => {
     }
   })
 
-  it('runs every external program with only the grants plugin.json declares', () => {
+  it('runs every external program with only the grants crunes.json declares', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-media-programs-'))
     try {
       const pluginDir = path.resolve(srcDir, '..')
@@ -232,8 +232,8 @@ describe('media.rune.js (E2E isolate)', () => {
       const bin = path.join(tmp, 'bin')
       fs.mkdirSync(storeDir)
       fs.mkdirSync(path.join(work, '.crunes'), { recursive: true })
-      const { permissions } = JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.media.run
-      fs.writeFileSync(path.join(storeDir, 'plugins.json'), JSON.stringify({
+      const { permissions } = JSON.parse(fs.readFileSync(path.join(pluginDir, 'crunes.json'), 'utf8')).runes.media.run
+      fs.writeFileSync(path.join(storeDir, 'packages.json'), JSON.stringify({
         format: '1',
         plugins: { 'local@media': { version: '1.0.0', path: pluginDir, cacheDir: pluginDir, local: true, installedAt: new Date().toISOString(), consentedPermissions: { media: permissions } } },
       }))

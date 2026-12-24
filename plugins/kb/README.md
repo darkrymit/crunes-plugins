@@ -5,8 +5,8 @@ Query knowledge bundles: `list` shows what bundles exist and how they are laid o
 ## Install
 
 ```bash
-crunes -p marketplace add darkrymit/crunes-plugins
-crunes -p plugin install crunes-plugins@kb
+crunes -p marketplace add darkrymit/crunes-marketplace
+crunes -p plugin install crunes@kb
 crunes -p run kb list
 ```
 
@@ -108,7 +108,7 @@ The plugin looks in `docs/kb`. Any other layout is configured through the fully-
 ```json
 {
   "runes": {
-    "crunes-plugins@kb:kb": {
+    "crunes@kb:kb": {
       "vars": { "roots": ["docs/kb", "engine/docs/kb"] }
     }
   }

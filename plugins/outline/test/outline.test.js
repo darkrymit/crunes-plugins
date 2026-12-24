@@ -163,8 +163,8 @@ describe('outlineSource (pure unit)', () => {
 
 it('a folder is searched, and may be searched, for exactly the supported file types', () => {
   const pattern = `**/*.{${Object.keys(EXT_MAP).map(e => e.slice(1)).sort().join(',')}}`
-  const { allow } = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.outline.run.permissions
-  assert.ok(allow.includes(`fs.glob:**::${pattern}`), `plugin.json does not grant ${pattern}`)
+  const { allow } = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8')).runes.outline.run.permissions
+  assert.ok(allow.includes(`fs.glob:**::${pattern}`), `crunes.json does not grant ${pattern}`)
   assert.ok(fs.readFileSync(path.join(srcDir, 'index.rune.js'), 'utf8').includes(`'${pattern}'`), `the rune does not ask for ${pattern}`)
 })
 
@@ -182,7 +182,7 @@ describe('outline.rune.js (E2E isolate)', () => {
             outline: {
               run: {
                 command: '.crunes/runes/outline/index.rune.js',
-                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.outline.run.permissions,
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8')).runes.outline.run.permissions,
               },
             },
           },

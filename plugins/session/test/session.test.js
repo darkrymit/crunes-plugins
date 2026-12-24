@@ -884,7 +884,7 @@ describe('session.rune.js (E2E isolate)', () => {
   it('reads Antigravity databases and compressed Codex files with only their own grants, leaving the databases unchanged', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-foreign-'))
     try {
-      const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, '../.crunes-plugin/plugin.json'), 'utf8'))
+      const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, '../crunes.json'), 'utf8'))
       const apps = { antigravity: 'aaaaaaaa', 'antigravity-cli': 'cccccccc', 'antigravity-ide': 'bbbbbbbb' }
       const dbs = Object.entries(apps).map(([app, id]) => makeAgyDatabase(tmp, app, makeAgyFixture(tmp, app, `${id}-2222-3333-4444-555555555555`)))
       const before = dbs.map(f => fs.readFileSync(f).toString('base64'))
@@ -912,10 +912,10 @@ describe('session.rune.js (E2E isolate)', () => {
     }
   })
 
-  it('reads both Codex folders with only the grants plugin.json declares for them', () => {
+  it('reads both Codex folders with only the grants crunes.json declares for them', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-codexgrants-'))
     try {
-      const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, '../.crunes-plugin/plugin.json'), 'utf8'))
+      const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, '../crunes.json'), 'utf8'))
       const ids = { sessions: '10000000', archived_sessions: '20000000' }
       for (const [dir, id] of Object.entries(ids)) {
         fs.mkdirSync(path.join(tmp, '.codex', dir), { recursive: true })
@@ -938,10 +938,10 @@ describe('session.rune.js (E2E isolate)', () => {
     }
   })
 
-  it('reads every Antigravity folder with only the grants plugin.json declares for it', () => {
+  it('reads every Antigravity folder with only the grants crunes.json declares for it', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-grants-'))
     try {
-      const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, '../.crunes-plugin/plugin.json'), 'utf8'))
+      const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, '../crunes.json'), 'utf8'))
       const ids = { antigravity: 'aaaaaaaa', 'antigravity-cli': 'cccccccc', 'antigravity-ide': 'bbbbbbbb' }
       for (const [app, id] of Object.entries(ids)) makeAgyFixture(tmp, app, `${id}-2222-3333-4444-555555555555`)
       // The broad fs.read:** grant is left out on purpose: it would hide a missing folder grant.
@@ -1252,12 +1252,12 @@ describe('session.rune.js (--home)', () => {
     }
   })
 
-  it('runs both host scripts with only the grants plugin.json declares', () => {
+  it('runs both host scripts with only the grants crunes.json declares', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-session-scripts-'))
     try {
       // A copy, so that the scanner can leave a mark: a refused one is replaced by a slower path without a word.
       const pluginDir = path.join(tmp, 'plugin')
-      for (const part of ['.crunes-plugin', 'src', 'scripts']) fs.cpSync(path.resolve(srcDir, '..', part), path.join(pluginDir, part), { recursive: true })
+      for (const part of ['crunes.json', 'src', 'scripts']) fs.cpSync(path.resolve(srcDir, '..', part), path.join(pluginDir, part), { recursive: true })
       const scan = path.join(pluginDir, 'scripts', 'scan.mjs')
       const mark = path.join(tmp, 'scanned')
       fs.appendFileSync(scan, `\nfs.writeFileSync(${JSON.stringify(mark)}, 'x')\n`)
@@ -1266,8 +1266,8 @@ describe('session.rune.js (--home)', () => {
       const work = path.join(tmp, 'work')
       fs.mkdirSync(storeDir)
       fs.mkdirSync(path.join(work, '.crunes'), { recursive: true })
-      const { permissions } = JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.session.run
-      fs.writeFileSync(path.join(storeDir, 'plugins.json'), JSON.stringify({
+      const { permissions } = JSON.parse(fs.readFileSync(path.join(pluginDir, 'crunes.json'), 'utf8')).runes.session.run
+      fs.writeFileSync(path.join(storeDir, 'packages.json'), JSON.stringify({
         format: '1',
         plugins: { 'local@session': { version: '1.0.0', path: pluginDir, cacheDir: pluginDir, local: true, installedAt: new Date().toISOString(), consentedPermissions: { session: permissions } } },
       }))
@@ -1284,7 +1284,7 @@ describe('session.rune.js (--home)', () => {
   })
 
   describe('CLAUDE_CONFIG_DIR', () => {
-    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../.crunes-plugin/plugin.json'), 'utf8'))
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../crunes.json'), 'utf8'))
     const ids = { home: 'aaaaaaaa-0000-4000-8000-000000000000', work: 'cccccccc-0000-4000-8000-000000000000', outside: 'dddddddd-0000-4000-8000-000000000000' }
 
     // A home with two setups and a third one outside it, read with exactly the permissions the plugin ships.

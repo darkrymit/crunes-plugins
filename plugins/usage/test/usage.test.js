@@ -228,8 +228,8 @@ describe('claudeToolLabel (pure unit)', () => {
   })
 })
 
-it('every searched place has its grants in plugin.json', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../.crunes-plugin/plugin.json', import.meta.url), 'utf8'))
+it('every searched place has its grants in crunes.json', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../crunes.json', import.meta.url), 'utf8'))
   const { allow } = manifest.runes.usage.run.permissions
   assert.ok(allow.includes('fs.glob:~/.::.claude*'))
   assert.ok(allow.includes('env.read:process::CLAUDE_CONFIG_DIR'))

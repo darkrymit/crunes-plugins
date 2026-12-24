@@ -44,7 +44,7 @@ describe('bucket.rune.js (E2E isolate)', () => {
       fs.mkdirSync(homeDir, { recursive: true })
       fs.mkdirSync(path.join(workDir, '.crunes'), { recursive: true })
       fs.writeFileSync(
-        path.join(storeDir, 'plugins.json'),
+        path.join(storeDir, 'packages.json'),
         JSON.stringify({
           format: '1',
           plugins: {
@@ -55,7 +55,7 @@ describe('bucket.rune.js (E2E isolate)', () => {
               local: true,
               installedAt: new Date().toISOString(),
               consentedPermissions: {
-                bucket: JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin', 'plugin.json'), 'utf8')).runes.bucket.run.permissions,
+                bucket: JSON.parse(fs.readFileSync(path.join(pluginDir, 'crunes.json'), 'utf8')).runes.bucket.run.permissions,
               },
             },
           },

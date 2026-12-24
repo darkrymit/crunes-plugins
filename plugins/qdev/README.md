@@ -7,8 +7,8 @@ Every command is a live query against a running application. **The target app mu
 ## Install
 
 ```bash
-crunes -p marketplace add darkrymit/crunes-plugins
-crunes -p plugin install crunes-plugins@qdev
+crunes -p marketplace add darkrymit/crunes-marketplace
+crunes -p plugin install crunes@qdev
 crunes -p run qdev --help
 ```
 
@@ -39,7 +39,7 @@ Enabling a command is not enough — it also needs the permission its work requi
 ```json
 {
   "runes": {
-    "crunes-plugins@qdev:qdev": {
+    "crunes@qdev:qdev": {
       "vars": { "qdev.enable": ["logs", "health", "server.start", "server.stop"] },
       "run": {
         "permissions": {

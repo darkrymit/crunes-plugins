@@ -1,7 +1,7 @@
 import { fs, rune, section, stdin } from '@utils'
 import { outlineSource } from './outline.js'
 
-// Every key of EXT_MAP. Spelled out because plugin.json has to grant this very string.
+// Every key of EXT_MAP. Spelled out because crunes.json has to grant this very string.
 const CODE_FILES = '**/*.{c,cjs,cpp,cs,go,h,java,js,jsx,kt,mjs,py,rs,scala,ts,tsx}'
 
 // A path through `..` is checked as written and refused even inside the project; its full form is not.

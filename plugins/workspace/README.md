@@ -5,7 +5,7 @@ Manage task-isolated git worktrees under `toolkit/workspaces/<slug>/` with an op
 ## Install
 
 ```bash
-crunes -p plugin install -g crunes-plugins@workspace
+crunes -p plugin install -g crunes@workspace
 ```
 
 ## Commands
@@ -33,4 +33,4 @@ To automate ignored-file copying, port offsets, or DB prep per repo, register a 
 - `workspace-setup prep --slug <slug> --dir <dir> --branch <branch>` (on `prep`)
 - `workspace-setup teardown --slug <slug> --dir <dir>` (on `remove` and `new` rollback)
 
-The hook rune key defaults to `workspace-setup` via `vars.setupRune` (overridable under `crunes-plugins@workspace:workspace` in `.crunes/config.json`, alongside `rune.run:<custom-key>` in the `run` block's `allow+` permissions).
+The hook rune key defaults to `workspace-setup` via `vars.setupRune` (overridable under `crunes@workspace:workspace` in `.crunes/config.json`, alongside `rune.run:<custom-key>` in the `run` block's `allow+` permissions).

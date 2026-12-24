@@ -6,7 +6,7 @@ import path from 'node:path'
 import { runCrunes } from '../../../scripts/crunes-under-test.js'
 
 const pluginDir = path.resolve(import.meta.dirname, '..')
-const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, '.crunes-plugin/plugin.json'), 'utf8'))
+const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'crunes.json'), 'utf8'))
 
 describe('token rune, run by crunes', () => {
   it('counts file, warns on budget, sweeps directory, and reads piped stdin', () => {

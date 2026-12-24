@@ -12,7 +12,7 @@ Estimates token counts (OpenAI and calibrated ~1.30x Claude), character counts, 
 
 ## Usage
 
-Installed globally with `-g` (`crunes plugin install crunes-plugins@token -g`), so it runs in any directory.
+Installed globally with `-g` (`crunes plugin install crunes@token -g`), so it runs in any directory.
 
 - `crunes -p run token count <files...>` — count one or more files or directories (ignoring `node_modules/**` and `.git/**`)
 - `cat file | crunes -p run token count -` — count piped `stdin` via `@utils` `stdin`

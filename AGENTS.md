@@ -9,16 +9,16 @@
 Before brainstorming, planning, or touching any code:
 
 1. **Identify the Target Plugin** — Locate the plugin folder you are modifying under `plugins/<plugin-name>/`.
-2. **Review Plugin Registrations** — Ensure the plugin is correctly registered in `.crunes-plugin/marketplace.json` at the root of this repository.
+2. **Review Plugin Registrations** — Ensure the plugin is correctly registered in `marketplace.json` at the root of this repository.
 3. **Check for Plugin-Specific Guidelines** — Read the plugin's internal `README.md` and check if a plugin-specific `AGENTS.md` exists (e.g., `plugins/<plugin-name>/AGENTS.md`) before editing its code.
 4. **Then brainstorm, plan, and code** — in that order.
 
 ## Rules
 
 - **THIS IS AN INDEPENDENT GIT REPOSITORY** — `crunes-plugins` is its own Git repository separate from the monorepo root. **ALL git operations (commits, branches, worktrees, status, diffs) must be run directly inside `crunes-plugins/`!**
-- **MARKETPLACE REGISTRATION MANDATORY** — This entire repository functions as a single Crunes plugin marketplace. Any new plugin added MUST be registered in `.crunes-plugin/marketplace.json` at the root before it can be resolved or cached by the CLI.
-- **STRICT PLUGIN BOUNDARIES** — All code for a plugin must live entirely within `plugins/<plugin-name>/`. Do not import or write files outside this directory.
-- **RUNE RUNTIME MODES** — `*.rune.js` modules run inside `isolated-vm` sandboxes using `@utils` (no Node built-ins; governed by `run.permissions`). Native scripts (`.js`/`.mjs`/`.cjs`, `.py`, `.sh`) run directly on the host via `crunes plugin trust` and must omit `run.permissions`.
+- **MARKETPLACE REGISTRATION MANDATORY** — This entire repository functions as a single Crunes marketplace, called `crunes`. Any new plugin or library added MUST be registered in `marketplace.json` at the root before it can be resolved or cached by the CLI.
+- **STRICT PLUGIN BOUNDARIES** — All code for a plugin must live entirely within `plugins/<plugin-name>/`, and that of a library within `libraries/<library-name>/`. Do not import or write files outside this directory.
+- **RUNE RUNTIME MODES** — `*.rune.js` modules run inside `isolated-vm` sandboxes using `@utils` (no Node built-ins; governed by `run.permissions`). Native scripts (`.js`/`.mjs`/`.cjs`, `.py`, `.sh`) and the native half of a library run directly on the host once the user trusts them; a script must omit `run.permissions`.
 - **ONLY READ FILES THAT IMPACT IMPLEMENTATION** — Ask "will this file's contents change my implementation approach?" before reading files inside a plugin to save token context.
 
 ## Coding Principles
@@ -40,7 +40,7 @@ Transform vague tasks into verifiable goals before starting: "fix the bug" → "
 Each plugin lives in `plugins/<plugin-name>/` using `{src,test}/` for 1-rune plugins, or `runes/<rune-name>/{src,test}/` when a plugin bundles multiple runes:
 ```
 plugins/<plugin-name>/                 (1-rune plugin)
-  .crunes-plugin/plugin.json           ← Format "1": "command": "src/index.rune.js"
+  crunes.json           ← Format "1": "command": "src/index.rune.js"
   src/
     index.rune.js                      ← Isolate entrypoint (.rune.js) or native script
     <helper>.js                        ← Pure logic (zero @utils imports so node --test can import)
@@ -49,6 +49,16 @@ plugins/<plugin-name>/                 (1-rune plugin)
   README.md
 
 plugins/<plugin-name>/runes/<rune>/    (multi-rune plugin: same {src,test}/ per rune)
+```
+
+```
+libraries/<library-name>/
+  crunes.json                          ← "kind": "library", "main", "native", "types"
+  src/index.js                         ← what runes import, runs in the sandbox
+  native/index.js                      ← optional: what needs Node, runs on the host
+  index.d.ts                           ← types, shown by `crunes docs library`
+  test/<library-name>.test.js
+  README.md
 ```
 
 ## Local & Manual Testing Workflow

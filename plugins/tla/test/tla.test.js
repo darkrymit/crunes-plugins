@@ -193,13 +193,13 @@ digraph DiskGraph {
   assert.match(chart, /class S3 breaks/)
 })
 
-test('installs and runs TLC with only the grants plugin.json declares', () => {
+test('installs and runs TLC with only the grants crunes.json declares', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crunes-tla-test-'))
   try {
     const bin = path.join(tmp, 'bin')
     const work = path.join(tmp, 'work')
     fs.cpSync(srcDir, path.join(work, '.crunes', 'runes', 'tla'), { recursive: true })
-    const { permissions } = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.tla.run
+    const { permissions } = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8')).runes.tla.run
     fs.writeFileSync(path.join(work, '.crunes', 'config.json'), JSON.stringify({
       format: '1',
       runes: { tla: { run: { command: '.crunes/runes/tla/index.rune.js', permissions } } },

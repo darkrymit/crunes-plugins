@@ -247,7 +247,7 @@ describe('secret.rune.js (E2E isolate)', () => {
     try {
       fs.mkdirSync(path.join(tmp, '.crunes', 'runes'), { recursive: true })
       fs.cpSync(srcDir, path.join(tmp, '.crunes', 'runes', 'secret'), { recursive: true })
-      const manifest = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8'))
+      const manifest = JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8'))
       const { permissions } = manifest.runes.secret.run
       fs.writeFileSync(
         path.join(tmp, '.crunes', 'config.json'),
@@ -297,7 +297,7 @@ describe('secret.rune.js (E2E isolate)', () => {
             secret: {
               run: {
                 command: '.crunes/runes/secret/index.rune.js',
-                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../.crunes-plugin/plugin.json'), 'utf8')).runes.secret.run.permissions,
+                permissions: JSON.parse(fs.readFileSync(path.resolve(srcDir, '../crunes.json'), 'utf8')).runes.secret.run.permissions,
               },
             },
           },

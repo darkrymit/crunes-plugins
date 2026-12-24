@@ -39,7 +39,7 @@ numbers, and `null` for what is unknown. The table needs crunes 0.15 or later.
 Each program is taken from the `PATH`, then from the folders its installers use, then (Codex and
 Claude) from the newest extension in VS Code, VS Code Insiders, VS Code Server, Cursor, Windsurf or
 Antigravity. The list is `PLACES` in `src/usage.js`; a new place also needs its grants in
-`plugin.json`.
+`crunes.json`.
 
 The plugin reads no sign-in files or tokens and opens no connections itself. On Windows it needs Git Bash.
 

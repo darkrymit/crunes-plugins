@@ -1,0 +1,11 @@
+{
+  "format": "1",
+  "kind": "library",
+  "main": "src/index.js",
+  "native": "native/index.js",
+  "types": "index.d.ts",
+  "dependencies": {
+    "mysql2": "3.27.0",
+    "pg": "8.21.0"
+  }
+}
