@@ -10,6 +10,8 @@ crunes -p run tla install
 crunes -p run tla check ./Spec.tla --config ./Spec.cfg --view ./view.js
 ```
 
+The verdict covers every state, however many there are. A state graph above 10 MB (some thousand states) is not drawn; a violation then shows only the steps that led to it.
+
 ## Permissions
 
 - **`fs.read`:** `**` and absolute paths (`.tla`/`.cfg`/`.dot`/view files anywhere), `~/.tla/**`, `~/.local/share/tla/**` (locate `tla2tools.jar`)

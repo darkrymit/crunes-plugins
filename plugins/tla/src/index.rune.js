@@ -4,6 +4,8 @@ import { loadViewCode, parseDot, parseTlcOutput, renderStatechart } from './tla.
 const TLA2TOOLS_URL =
   'https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar'
 const DEFAULT_JAR = '~/.tla/tla2tools.jar'
+// The graph is read into the sandbox whole, and a chart of more than this is not readable anyway.
+const MAX_GRAPH_BYTES = 10_000_000
 
 function q(arg) {
   const s = String(arg)
@@ -114,9 +116,11 @@ export async function run(parsed) {
     const result = parseTlcOutput(combined)
 
     let dot = null
+    let tooLarge = false
     // On an error TLC may not reach the dump, and a file still there would chart an earlier run.
     if (result.status !== 'error' && (await fs.exists(dotPath))) {
-      dot = parseDot(await fs.read(dotPath))
+      tooLarge = (await fs.stat(dotPath)).size > MAX_GRAPH_BYTES
+      if (!tooLarge) dot = parseDot(await fs.read(dotPath))
     }
 
     const chart = renderStatechart({ dot, tlcResult: result, view }) || result.mermaid
@@ -125,6 +129,7 @@ export async function run(parsed) {
     if (result.stats) {
       out.push(`States: ${result.stats.generated} generated, ${result.stats.distinct} distinct`)
     }
+    if (tooLarge) out.push(`No chart: the state graph is too large to draw.${result.trace.length ? ' Below are only the steps that led there.' : ''}`)
     if (chart) {
       out.push('', '```mermaid', chart, '```')
     }

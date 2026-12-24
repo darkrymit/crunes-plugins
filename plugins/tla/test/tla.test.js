@@ -214,6 +214,18 @@ test('installs and runs TLC with only the grants crunes.json declares', () => {
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'doctor'], env), /^java +ok$[\s\S]*^tlc +jar/m)
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'check', 'Spec.tla', '--config', 'Spec.cfg'], env), /Violation: Invariant Inv violated/)
 
+    // A dump of many states is bigger than the sandbox, and a chart of them says nothing.
+    fakeProgram(bin, 'java', [
+      'head -c 11000000 /dev/zero > Spec.tla.statechart.dot',
+      'echo "Model checking completed. No error has been found."',
+      'echo "60000 states generated, 20000 distinct states found, 0 states left on queue."',
+    ].join('\n'))
+    const large = runCrunes(work, ['-p', 'run', 'tla', 'check', 'Spec.tla'], env)
+    assert.match(large, /Status: PASS/)
+    assert.match(large, /20000 distinct/)
+    assert.match(large, /No chart: /)
+    fakeProgram(bin, 'java', 'echo "Error: Invariant Inv is violated by the initial state:"; echo "x = 0"')
+
     fs.mkdirSync(path.join(work, 'sub'))
     fs.copyFileSync(path.join(work, 'Spec.tla'), path.join(tmp, 'Home.tla'))
     assert.match(runCrunes(work, ['-p', 'run', 'tla', 'check', 'sub/../Spec.tla', '--config', './sub/../Spec.cfg'], env), /Violation: /)
