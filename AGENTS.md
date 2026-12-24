@@ -46,6 +46,7 @@ plugins/<plugin-name>/                 (1-rune plugin)
     <helper>.js                        ← Pure logic (zero @utils imports so node --test can import)
   test/
     <plugin-name>.test.js              ← Unit tests for src/ + E2E crunes isolate runs
+  docs/                                ← optional: knowledge that ships with it, shown by `crunes docs`
   README.md
 
 plugins/<plugin-name>/runes/<rune>/    (multi-rune plugin: same {src,test}/ per rune)

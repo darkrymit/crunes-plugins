@@ -10,6 +10,8 @@ crunes -p plugin install crunes@kb
 crunes -p run kb list
 ```
 
+It brings its own knowledge: `crunes docs list kb` shows recipes and the layout specification.
+
 Out of the box the plugin looks in `docs/kb`. Any other layout needs configuration — see [Configuring roots](#configuring-roots).
 
 ## Bundle contract
@@ -68,6 +70,8 @@ A bundle-absolute ref that matches more than one bundle is reported with the ful
 ```
 /specs/shared.md — in 2 bundles. Use one of: core/specs/shared.md  extra/specs/shared.md
 ```
+
+A document with `kb_template: mustache` in its frontmatter is filled in from `values.json` at the root of its bundle. When a value is missing it is shown as written, with the reason above it. See `crunes docs read kb/recipes/values`.
 
 ### `kb broken [refs...] [options]`
 

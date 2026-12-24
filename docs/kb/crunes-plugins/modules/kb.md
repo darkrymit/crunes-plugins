@@ -28,6 +28,16 @@ Configuring roots turns that constraint into an explicit, auditable list. It als
 
 A project that writes a plain `allow` for this rune [replaces those grants](/gotchas/allow-replaces.md), and then has to list a pair for every root itself.
 
+## Templates
+
+A document with `kb_template: mustache` is filled in from `values.json` at the root of its bundle. Where the values of a page in a package come from crunes, those of a project come from this one file, and the plugin knows nothing else. A value that is missing is reported above the text, which is then shown as written.
+
+`src/mustache.js` is a copy of the npm package, so that installing the plugin needs no npm. `src/template.js` makes a missing name an error, as crunes does in its own `docs` module. They are two small copies on purpose: the plugin runs in the sandbox and on versions of crunes it does not choose.
+
+## Its own knowledge
+
+`docs/` ships with the plugin and is read with `crunes docs`: recipes, and the layout specification without the rules that are only ours. [Our own layout](kb:crunes/specs/knowledge-base.md) stays the one this project follows.
+
 ## Auditing links
 
 `kb broken` and `kb dead` check the reference graph — links pointing at documents that do not exist, and documents nothing points at.

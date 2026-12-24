@@ -1,4 +1,5 @@
 import { vars, fs, yaml, md, section, rune } from '@utils'
+import { fill } from './template.js'
 
 /* ---------- frontmatter ---------- */
 
@@ -243,21 +244,41 @@ function metaLine(doc) {
   return bits.join(' · ')
 }
 
-async function renderFull(doc) {
-  const text = await fs.read(doc.path, { throw: false })
+async function renderFull(doc, bundle) {
+  const { text, body, warning } = await readBody(doc, bundle)
   if (text === null) return `${doc.ref}\n  ! file could not be read`
-  const { body, malformed } = splitFrontmatter(text)
-  const warn = malformed ? '\n! frontmatter did not parse\n' : ''
-  return `${metaLine(doc)}${warn}\n\n${body.trim()}`
+  return `${metaLine(doc)}${warning ? `\n! ${warning}\n` : ''}\n\n${body.trim()}`
+}
+
+/* The values a bundle's templates are filled in with stand in one file at its root. */
+const VALUES = 'values.json'
+
+/* A document as a reader gets it. One marked kb_template: mustache is filled in from the bundle's
+ * values. When that fails it is shown as it is written, with the reason above it: a gap would look
+ * like a fact. */
+async function readBody(doc, bundle) {
+  const text = await fs.read(doc.path, { throw: false })
+  if (text === null) return { text, body: '' }
+  const { data, body, malformed } = splitFrontmatter(text)
+  if (malformed) return { text, body, warning: 'frontmatter did not parse' }
+  if (!data || data.kb_template === undefined) return { text, body }
+  if (data.kb_template !== 'mustache') return { text, body, warning: `unknown kb_template "${data.kb_template}", shown as written. Known: mustache` }
+  const path = `${bundle.dir}/${VALUES}`
+  try {
+    const values = await fs.read(path, { throw: false })
+    if (values === null) throw new Error(`there is no ${path} with its values`)
+    return { text, body: fill(body, JSON.parse(values)) }
+  } catch (e) {
+    return { text, body, warning: `not filled in, shown as written: ${e.message}` }
+  }
 }
 
 /* Title, description and the document's ## headings: enough to decide whether a
  * full read is worth it, at roughly fifteen lines rather than two hundred. */
-async function renderBrief(doc) {
-  const text = await fs.read(doc.path, { throw: false })
+async function renderBrief(doc, bundle) {
+  const { text, body } = await readBody(doc, bundle)
   const headings = []
   if (text !== null) {
-    const { body } = splitFrontmatter(text)
     for (const line of body.split(/\r?\n/)) {
       if (line.startsWith('## ')) headings.push(line.slice(3).trim())
     }
@@ -445,15 +466,14 @@ export async function run(args) {
         if (hit.doc) {
           out.push(section.create(hit.doc.ref, {
             type: 'markdown',
-            content: await renderFull(hit.doc),
+            content: await renderFull(hit.doc, hit.bundle),
           }, { title: hit.doc.title || hit.doc.ref }))
           continue
         }
-        const text = await fs.read(hit.index.path, { throw: false })
-        const { body } = splitFrontmatter(text === null ? '' : text)
+        const { body, warning } = await readBody(hit.index, hit.bundle)
         out.push(section.create(hit.index.ref, {
           type: 'markdown',
-          content: body.trim() || `${hit.index.ref}\n  ! index is empty`,
+          content: (warning ? `! ${warning}\n\n` : '') + body.trim() || `${hit.index.ref}\n  ! index is empty`,
         }, { title: hit.index.ref }))
       }
 
@@ -461,9 +481,8 @@ export async function run(args) {
        * as a ref of its own — which is also why there is no promotion syntax. */
       for (const hit of primaries) {
         const source = hit.doc ? hit.doc : hit.index
-        const text = await fs.read(source.path, { throw: false })
+        const { text, body } = await readBody(source, hit.bundle)
         if (text === null) continue
-        const { body } = splitFrontmatter(text)
 
         for (const target of linksIn(body, source.abs)) {
           /* A bundle-absolute link resolves inside the linking document's own
@@ -485,7 +504,7 @@ export async function run(args) {
           emitted.add(link.doc.ref)
           out.push(section.create(link.doc.ref, {
             type: 'code',
-            content: await renderBrief(link.doc),
+            content: await renderBrief(link.doc, link.bundle),
             lang: 'markdown',
           }, { title: link.doc.title || link.doc.ref }))
         }

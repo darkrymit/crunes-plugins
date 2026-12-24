@@ -7,15 +7,16 @@
  */
 export const db: {
   /**
-   * Open a database.
+   * Open a database. Requires `db.connect:<protocol>:<host>:<port>/<database>` permission.
    * @param address such as "postgres://user:password@localhost:5432/shop" or "mysql://…"
    */
   connect(address: string): Promise<Client>
 
   /**
-   * Open a database for reading only. The database itself refuses every change to its data and
-   * structure: each query runs alone, in a read-only transaction. It does not hold back functions that
-   * act outside the data, such as `pg_terminate_backend`; the rights of the database user do that.
+   * Open a database for reading only. Requires `db.read:<protocol>:<host>:<port>/<database>`
+   * permission. The database itself refuses every change to its data and structure: each query runs
+   * alone, in a read-only transaction. It does not hold back functions that act
+   * outside the data, such as `pg_terminate_backend`; the rights of the database user do that.
    */
   connect(address: string, options: { readOnly: true }): Promise<Reader>
 }
